@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.12.1](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.12.0...v2.12.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#97](https://github.com/GuillaumeDerivery/kheona-skill/issues/97)) ([839f79a](https://github.com/GuillaumeDerivery/kheona-skill/commit/839f79ab84672f0abe4a602b414947d8426b8807))
+* **deps:** update major updates ([#98](https://github.com/GuillaumeDerivery/kheona-skill/issues/98)) ([76c73d6](https://github.com/GuillaumeDerivery/kheona-skill/commit/76c73d6f423d8308607a399478ff2839d1e4bf03))
+
 ## [2.12.0](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.11.0...v2.12.0) (2026-11-28)
 
 
