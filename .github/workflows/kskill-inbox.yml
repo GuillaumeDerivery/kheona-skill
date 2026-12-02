@@ -337,7 +337,8 @@ jobs:
   #     network shares its git data) is fast-forwarded to the parent's commits by GitHub's own sync (merge-upstream):
   #     no merge commit, no PR; the push to its default branch then runs Kheona Skill · Main (the gate, and staging).
   #     A fork that still carries commits of its own gets the older path, with a warning: the parent merged into
-  #     chore/sync-upstream and a PR, or an issue on a merge conflict. No schedule: the parent's notice is the only
+  #     chore/sync-upstream and a PR, or an issue on a merge conflict, or when the fork shares no commit with its
+  #     parent (the parent's history was rewritten: the issue says how to reset the fork). No schedule: the parent's notice is the only
   #     path, and the Kheona doctor is the safety net (a fork behind its parent with no sync PR is a map rule, whose
   #     remedy dispatches this job).
   # The fast-forward is the only push to the fork's default branch. `Kheona Skill · PR` merges a sync PR with a merge
@@ -435,6 +436,12 @@ jobs:
             echo "status=current" >> "$GITHUB_OUTPUT"; exit 0
           fi
           echo "behind=$(git rev-list --count "HEAD..upstream/$parent_branch")" >> "$GITHUB_OUTPUT"
+          # No common commit: the parent's history was rewritten (or this branch is not a fork of it). git refuses to
+          # merge unrelated histories, and nothing can be merged: a person resets the fork (Report a conflict).
+          if ! git merge-base HEAD "upstream/$parent_branch" > /dev/null; then
+            echo "::warning::This fork shares no commit with $parent@$parent_branch: its history was rewritten."
+            echo "status=unrelated" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           # A fork that carries nothing of its own (its settings are Actions variables, KSKILL_CD) is the parent's
           # branch, behind: it moves to the parent's very commits, no merge commit (whose message would name this
           # fork's owner, readable from every repository of the fork network).
@@ -447,10 +454,15 @@ jobs:
           git switch -C "$BRANCH"
           if git merge --no-edit "upstream/$parent_branch"; then
             echo "status=merged" >> "$GITHUB_OUTPUT"
-          else
+          elif [ -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then
+            # A merge in progress that stopped on conflicts: name them, then leave the tree clean.
             git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
             git merge --abort
             echo "status=conflict" >> "$GITHUB_OUTPUT"
+          else
+            # git refused before starting a merge: nothing to abort, and no conflict to report.
+            echo "::error::git merge refused to start (see above): no merge in progress, nothing reported."
+            exit 1
           fi
 
       # GitHub's own "Sync fork": a fast-forward of the default branch to the parent's (the same commits, workflow
@@ -484,14 +496,19 @@ jobs:
           gh pr create --base "$BASE" --head "$BRANCH" --title "chore: sync with upstream $PARENT" --body "$body"
 
       - name: Report a conflict
-        if: steps.merge.outputs.status == 'conflict'
+        if: steps.merge.outputs.status == 'conflict' || steps.merge.outputs.status == 'unrelated'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           PARENT: ${{ steps.merge.outputs.parent }}
+          STATUS: ${{ steps.merge.outputs.status }}
         run: |
           title="Sync with upstream $PARENT needs a manual merge"
           # shellcheck disable=SC2016 # why: backticks are Markdown in the issue body, not command substitution
-          body="$(printf 'Merging `%s` conflicts in:\n\n```\n%s\n```\n\nMerge it by hand on a branch and open a PR.' "$PARENT" "$(cat "$RUNNER_TEMP/conflicts.txt")")"
+          if [ "$STATUS" = unrelated ]; then
+            body="$(printf 'This fork shares no commit with `%s`: the parent'"'"'s history was rewritten, so nothing can be merged.\n\nA fork commits nothing of its own (its deploy settings are the Actions variable `KSKILL_CD`). Once its own changes are in that variable or in the parent, reset its default branch to the parent'"'"'s and re-point its release tags to the parent'"'"'s commits of the same version; the next sync is then a fast-forward.' "$PARENT")"
+          else
+            body="$(printf 'Merging `%s` conflicts in:\n\n```\n%s\n```\n\nMerge it by hand on a branch and open a PR.' "$PARENT" "$(cat "$RUNNER_TEMP/conflicts.txt")")"
+          fi
           number="$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')"
           if [ -z "$number" ]; then
             gh issue create --title "$title" --body "$body"
@@ -499,7 +516,7 @@ jobs:
             # A new parent commit says so on the open issue; a manual run (the doctor's dispatch) does not repeat it.
             gh issue comment "$number" --body "$body"
           fi
-          echo "::warning::Upstream merge conflicts, see the issue."
+          echo "::warning::Upstream sync needs a person ($STATUS), see the issue."
 
   # ---- sentry-triage (was kskill-sentry-triage.yml) --------------------------------------------------------------------
   # this repository's production errors, triaged inside the repository with its own Sentry token. Dispatched daily
