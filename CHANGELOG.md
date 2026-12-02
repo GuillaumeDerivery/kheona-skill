@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.12.2](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.12.1...v2.12.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **sync:** a fork with a rewritten parent gets an issue, not a crash ([#100](https://github.com/GuillaumeDerivery/kheona-skill/issues/100)) ([f536a49](https://github.com/GuillaumeDerivery/kheona-skill/commit/f536a49d5120cf5a26bc10460d283f34331d1884))
+
 ## [2.12.1](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.12.0...v2.12.1) (2026-12-02)
 
 
