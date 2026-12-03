@@ -146,6 +146,11 @@ if [ -f "$DIR/.github/workflows/kskill-deliver.yml" ] && [ "$(cfg .workflows.cd.
   [ "$(cfg .workflows.cd.ios.enabled)" = false ] || need+=(APPLE_DIST_CERTIFICATE_P12_BASE64
     APPLE_API_KEY_ID APPLE_API_ISSUER_ID APPLE_API_KEY_BASE64)
 fi
+# Claude Code: @claude, the inbox's fixes and the PR review all run it, and fail without its token.
+if [ -f "$DIR/.github/workflows/kskill-claude.yml" ] || [ -f "$DIR/.github/workflows/kskill-inbox.yml" ] ||
+  [ -f "$DIR/.github/workflows/kskill-pr.yml" ]; then
+  need+=(CLAUDE_CODE_OAUTH_TOKEN)
+fi
 if [ -f "$DIR/.github/workflows/kskill-deploy.yml" ]; then
   for env in staging prod; do
     t=$(jq -r --arg e "$env" '.workflows.cd[$e] | type' "$DIR/.kheona.json" 2>/dev/null)
@@ -204,6 +209,10 @@ guide() {
       echo "  What: that API key's private key, AuthKey_<id>.p8, base64 on one line."
       echo "  Pitfall: App Store Connect lets you download it once, when the key is made: lost, revoke it and make another."
       file=AuthKey_XXXXXXXXXX.p8 ;;
+    CLAUDE_CODE_OAUTH_TOKEN)
+      echo "  What: a Claude Code OAuth token, for @claude, the inbox's fixes and the PR review."
+      echo "  Where: claude setup-token, on a machine signed in to the Claude account these runs bill (valid one year)."
+      echo "  Pitfall: write down where it lives and when it expires in CLAUDE.md (K2.3)." ;;
     AWS_*)
       echo "  What: a stored AWS key. Prefer none: awsRoleArn in .kheona.json (OIDC) needs neither secret (docs/kheona-json.md)." ;;
   esac

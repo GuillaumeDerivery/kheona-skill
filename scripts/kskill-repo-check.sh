@@ -73,10 +73,10 @@ while IFS=$'\t' read -r path message; do
   rec --arg p "$path" --arg m "$message" '{kind: "callers", path: $p, message: $m}'
   fail "$path" "$message"
 done < <(jq -r '.problems[]? | [.path, .message] | @tsv' <<<"$callers")
-if [ -n "$stack" ] || [ "$role" = infra ]; then
-  if [ "${KSKILL_FORK:-false}" != true ] && { [ ! -f renovate.json ] || ! grep -q "/kheona-skill//renovate/" renovate.json; }; then
-    fail renovate.json "must extend this repository's Renovate preset"
-  fi
+# Every repository, a static site with no stack included: Renovate also keeps its callers' and actions' pins current,
+# and skips a repository without renovate.json. A fork gets its updates through its upstream sync.
+if [ "${KSKILL_FORK:-false}" != true ] && { [ ! -f renovate.json ] || ! grep -q "/kheona-skill//renovate/" renovate.json; }; then
+  fail renovate.json "must extend this repository's Renovate preset"
 fi
 # Renovate writes pubspec.lock with the Flutter `constraints.flutter` names; without it, with the newest Flutter
 # the lock's `sdks: flutter: ">=x"` allows, whose pinned packages (test_api…) the repository's Flutter refuses.
