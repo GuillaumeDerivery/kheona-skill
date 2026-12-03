@@ -18,6 +18,16 @@ check "complete: ok" "$rc $(jq -c '[.ok, .kheonaJson]' <<<"$out")" '^0 \[true,"v
 rm renovate.json; git add -A
 out=$(bash "$K" --json . "$HERE"); rc=$?
 check "no renovate.json fails" "$rc $(jq -r '.errors[0].file' <<<"$out")" '^1 renovate.json$'
+# A static site: no stack (no package.json), role project. Renovate skips a repository without renovate.json, so the
+# preset is required there too.
+S=$T/site; mkdir -p "$S"; git -C "$S" init -q
+(cd "$S" && echo '{"role":"project"}' > .kheona.json && printf '.env\n.env.*\n!.env.example\n' > .gitignore && echo '<p>' > index.html &&
+  node "$C" write --repo . --self owner/kheona-skill --sha 0123456789abcdef0123456789abcdef01234567 --version v1.0.0 > /dev/null && git add -A)
+out=$(cd "$S" && bash "$K" --json . "$HERE"); rc=$?
+check "a static site with no renovate.json fails" "$rc $(jq -r '[.errors[].file]|join(",")' <<<"$out")" '^1 .*renovate\.json'
+(cd "$S" && echo '{"extends":["github>owner/kheona-skill//renovate/default#v1.0.0"]}' > renovate.json && git add -A)
+out=$(cd "$S" && bash "$K" --json . "$HERE"); rc=$?
+check "... with it, it passes" "$rc" '^0$'
 echo '{"extends":["github>owner/kheona-skill//renovate/default"]}' > renovate.json; rm .github/workflows/kskill-pr.yml; git add -A
 out=$(bash "$K" --json . "$HERE"); rc=$?
 check "a missing caller fails" "$rc $(jq -c '.callers[0].path' <<<"$out")" 'kskill-pr.yml'
