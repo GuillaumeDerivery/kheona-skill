@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.12.3](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.12.2...v2.12.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **sync:** fast-forward a fork by pushing the parent's commits ([#102](https://github.com/GuillaumeDerivery/kheona-skill/issues/102)) ([82aeb40](https://github.com/GuillaumeDerivery/kheona-skill/commit/82aeb40c487f5f2d4c931719d3dee8a6d4d53d87))
+
 ## [2.12.2](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.12.1...v2.12.2) (2026-12-02)
 
 
