@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.12.4](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.12.3...v2.12.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **check:** require renovate.json and the Claude Code token everywhere ([#104](https://github.com/GuillaumeDerivery/kheona-skill/issues/104)) ([5960a55](https://github.com/GuillaumeDerivery/kheona-skill/commit/5960a55e996bdb2bfae29b9fe3a3e9e5edd41e8c))
+
 ## [2.12.3](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.12.2...v2.12.3) (2026-12-03)
 
 
