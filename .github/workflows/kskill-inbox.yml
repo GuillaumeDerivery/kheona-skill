@@ -334,7 +334,7 @@ jobs:
   #     `upstream-updated` to each of its forks (listed through the GitHub API, nothing to maintain);
   #   - in a FORK: that signal or a manual run brings the parent's default branch in. A fork that carries no commit of
   #     its own (the rule: a fork's settings are Actions variables, KSKILL_CD, because every repository of a fork
-  #     network shares its git data) is fast-forwarded to the parent's commits by GitHub's own sync (merge-upstream):
+  #     network shares its git data) is fast-forwarded to the parent's commits (pushed as they are):
   #     no merge commit, no PR; the push to its default branch then runs Kheona Skill · Main (the gate, and staging).
   #     A fork that still carries commits of its own gets the older path, with a warning: the parent merged into
   #     chore/sync-upstream and a PR, or an issue on a merge conflict, or when the fork shares no commit with its
@@ -426,7 +426,7 @@ jobs:
           # parent's for the fetch.
           git config --global url."https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}".insteadOf "https://github.com/${GITHUB_REPOSITORY}"
           parent_branch="$(GH_TOKEN=$UPSTREAM_TOKEN gh api "repos/$parent" --jq '.default_branch')"
-          echo "parent=$parent" >> "$GITHUB_OUTPUT"
+          { echo "parent=$parent"; echo "parent_branch=$parent_branch"; } >> "$GITHUB_OUTPUT"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream "https://x-access-token:${UPSTREAM_TOKEN}@github.com/${parent}.git"
@@ -465,19 +465,18 @@ jobs:
             exit 1
           fi
 
-      # GitHub's own "Sync fork": a fast-forward of the default branch to the parent's (the same commits, workflow
-      # files included). Refused when it is not one (the branch moved meanwhile): the next signal tries again.
+      # The parent's very commits pushed onto the default branch (workflow files included): a fast-forward, no merge
+      # commit. Not GitHub's "Sync fork" (merge-upstream): it needs this fork's token to read the parent, which a
+      # private parent under another owner's installation refuses (403). A plain push, never forced: refused when it
+      # is not a fast-forward (the branch moved meanwhile), and the next signal tries again.
       - name: Fast-forward to the parent
         if: steps.merge.outputs.status == 'fastforward'
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
           PARENT: ${{ steps.merge.outputs.parent }}
+          PARENT_BRANCH: ${{ steps.merge.outputs.parent_branch }}
           BEHIND: ${{ steps.merge.outputs.behind }}
         run: |
-          type=$(gh api -X POST "repos/$GH_REPO/merge-upstream" -f branch="$BASE" --jq '.merge_type')
-          if [ "$type" != fast-forward ] && [ "$type" != none ]; then
-            echo "::error::GitHub synced $BASE with a '$type', not a fast-forward."; exit 1
-          fi
+          git push origin "refs/remotes/upstream/$PARENT_BRANCH:refs/heads/$BASE"
           echo "$BASE fast-forwarded to $PARENT ($BEHIND new commit(s))." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Open or update the PR
