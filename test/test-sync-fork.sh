@@ -18,6 +18,11 @@ check() { # check <name> <output> <grep -E pattern> [absent]
 awk '/- name: Merge upstream/ { f = 1 } f && /run: \|/ { r = 1; next } r && /^$/ { exit } r { sub(/^          /, ""); print }' \
   "$HERE/.github/workflows/kskill-inbox.yml" > "$T/merge.sh"
 [ -s "$T/merge.sh" ] || { echo "FAIL could not extract the Merge upstream script"; exit 1; }
+# The next step's: `- name: Fast-forward to the parent`.
+awk '/- name: Fast-forward to the parent/ { f = 1 } f && /run: \|/ { r = 1; next } r && /^$/ { exit } r { sub(/^          /, ""); print }' \
+  "$HERE/.github/workflows/kskill-inbox.yml" > "$T/ff.sh"
+[ -s "$T/ff.sh" ] || { echo "FAIL could not extract the Fast-forward script"; exit 1; }
+grep -q merge-upstream "$T/ff.sh" && { echo "FAIL the fast-forward still calls merge-upstream (403 on a private parent under another owner)"; exit 1; }
 
 mkdir -p "$T/bin"
 cat > "$T/bin/gh" <<'GH'
@@ -78,5 +83,49 @@ check "rewritten parent: no crash, exit 0"       "$out" '^rc=0$'
 check "... status unrelated"                     "$out" '^status=unrelated$'
 check "... no merge attempted"                   "$out" 'refusing to merge unrelated histories' absent
 check "... said in a warning"                    "$out" 'shares no commit'
+
+# The fast-forward itself: the fork's own remote (o/fork, redirected to a bare repository) receives the parent's
+# commits as they are, after the Merge upstream step. Both steps share the runner's global git config.
+run_ff() { # run_ff <name> <after-merge hook>
+  local d="$T/$1"; mkdir -p "$d"
+  git init -q --bare -b main "$d/parent.git"
+  git clone -q "$d/parent.git" "$d/seed" 2>/dev/null
+  (cd "$d/seed" && echo base > a.txt && git add a.txt && git commit -qm base && git push -q origin main)
+  git clone -q --bare "$d/parent.git" "$d/fork.git"
+  git clone -q "$d/fork.git" "$d/fork"
+  (cd "$d/fork" && git remote set-url origin https://github.com/o/fork)
+  parent_commit "$d" p1; parent_commit "$d" p2
+  : > "$d/out"
+  (cd "$d/fork" && env PATH="$T/bin:$PATH" GIT_CONFIG_GLOBAL="$d/gitconfig" HOME="$d" \
+     GITHUB_REPOSITORY=o/fork GITHUB_OUTPUT="$d/out" GITHUB_STEP_SUMMARY=/dev/null RUNNER_TEMP="$d" \
+     BRANCH=chore/sync-upstream BASE=main UPSTREAM_TOKEN=up APP_TOKEN=app parent=o/parent \
+     bash -c "git config --global url.\"$d/parent.git\".insteadOf 'https://x-access-token:up@github.com/o/parent.git'
+              bash -e -o pipefail '$T/merge.sh' || exit 9
+              git config --global --get-regexp '^url\..*insteadof$' > \"$d/urls\"
+              git config --global --remove-section 'url.https://x-access-token:app@github.com/o/fork'
+              git config --global url.\"$d/fork.git\".insteadOf 'https://github.com/o/fork'
+              $2
+              export PARENT=o/parent PARENT_BRANCH=\$(sed -n 's/^parent_branch=//p' \"$d/out\") BEHIND=\$(sed -n 's/^behind=//p' \"$d/out\")
+              bash -e -o pipefail '$T/ff.sh'" > "$d/log" 2>&1; echo "rc=$?")
+  cat "$d/log"; cat "$d/urls" 2>/dev/null
+  echo "fork=$(git -C "$d/fork.git" rev-parse main)"; echo "parent=$(git -C "$d/parent.git" rev-parse main)"
+  echo "merges=$(git -C "$d/fork.git" rev-list --merges --count main)"
+}
+out=$(run_ff ff :)
+check "fast-forward: pushed, exit 0"             "$out" '^rc=0$'
+f=$(sed -n 's/^fork=//p' <<<"$out"); p=$(sed -n 's/^parent=//p' <<<"$out")
+check "... the fork's main is the parent's commit" "$([ -n "$f" ] && [ "$f" = "$p" ] && echo same)" '^same$'
+check "... no merge commit"                      "$out" '^merges=0$'
+check "... pushed with the fork's App token"     "$out" '^url\.https://x-access-token:app@github\.com/o/fork\.insteadof https://github\.com/o/fork$'
+check "... two new commits said"                 "$out" 'fast-forwarded to o/parent \(2 new commit'
+
+moved() { # the fork's main moved after the read: the push is refused, never forced
+  echo "(git clone -q '$T/moved/fork.git' '$T/moved/other' && cd '$T/moved/other' && echo x > m.txt && git add m.txt && git commit -qm moved && git push -q origin main)"
+}
+out=$(run_ff moved "$(moved)")
+check "branch moved meanwhile: refused, non-zero" "$out" '^rc=0$' absent
+check "... as a non-fast-forward"                "$out" 'rejected'
+f=$(sed -n 's/^fork=//p' <<<"$out"); p=$(sed -n 's/^parent=//p' <<<"$out")
+check "... the fork's main left alone"           "$([ "$f" != "$p" ] && echo kept)" '^kept$'
 
 echo "$pass passed, $failn failed"; [ "$failn" = 0 ]
