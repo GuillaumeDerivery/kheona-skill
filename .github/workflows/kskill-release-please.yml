@@ -251,11 +251,28 @@ jobs:
       # A library's forks (one per organisation): the release commit reached them with the push's notice, maybe before
       # its tag existed. This second notice makes each fork's sync mirror the new tags and notify its organisation
       # (kskill-sync-upstream.yml, fork-release).
+      # The forks may live under other owners: one token per owner, kept to the next step (no --install, so the
+      # steps after it keep this repository's own token). A broker that refuses (the repository may not work across
+      # owners) leaves the forks unnotified with a warning; the release itself is done.
+      - name: Mint a token per owner
+        id: owners
+        if: ${{ !cancelled() && steps.release.outputs.releases_created == 'true' && steps.config.outputs.role == 'library' }}
+        continue-on-error: true
+        env:
+          KSKILL_TOKEN_BROKER_URL: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+        run: node "$KSKILL_HOME/.github/scripts/kskill-app-tokens.mjs" "$RUNNER_TEMP/kskill-owners"
+
       - name: Notify the forks of the release
         if: ${{ !cancelled() && steps.release.outputs.releases_created == 'true' && steps.config.outputs.role == 'library' }}
         env:
           SHA: ${{ github.sha }}
-        run: bash "$KSKILL_HOME/.github/scripts/kskill-notify-forks.sh"
+        run: |
+          if [ ! -s "$RUNNER_TEMP/kskill-owners/tokens.json" ]; then
+            echo "::warning::No token per owner (broker refused or not set): the forks were not notified of this release."
+            exit 0
+          fi
+          PATH="$RUNNER_TEMP/kskill-owners/bin:$PATH" KSKILL_APP_TOKENS="$RUNNER_TEMP/kskill-owners/tokens.json" \
+            bash "$KSKILL_HOME/.github/scripts/kskill-notify-forks.sh"
 
       # After a release; and in a daily run that merged nothing (no release PR, or not yet green), so a change that
       # releases nothing (ci:, chore:...) still reaches them once a day. A merge's own push run releases and runs them.
