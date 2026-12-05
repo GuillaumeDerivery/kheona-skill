@@ -1,0 +1,288 @@
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
+# not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# Trigger: called by Kheona Skill · PR and Main (through kskill-ci.yml); by hand
+# Purpose: the gate of a repository with no project at its root, only packages: one job per package
+# Effect: nothing: reports only
+# Run by the shared kskill-ci.yml wherever the stack it reads is "packages": no pubspec.yaml, package.json, Pipfile or
+# pyproject.toml at the root, and .kheona.json `workflows.ci.packages` lists the packages (scripts/kskill-callers.mjs).
+# Each package's stack is read from its own folder: pubspec.yaml = flutter, package.json = node; neither fails the plan.
+#   - Flutter and pure-Dart packages: one job each (a matrix), from the package's own lockfile and Flutter pin
+#     (.fvmrc in the package, else the root's): its private git dependencies (kskill-pub-git-auth.sh), format check,
+#     then kskill-flutter-package.sh (install with --enforce-lockfile, analyze, tests with coverage; the pure-Dart
+#     failUnder), its own checks, and the OSV scan of its lockfile (a warning, as in the Flutter CI).
+#   - Node packages: not supported yet. The plan accepts them; their job fails saying so, rather than half-work.
+# Release: release-please's multi-component configuration (one component per package path, tags
+# `<component>-vX.Y.Z`) works unchanged; nothing at the root ships from a version tag.
+# Once per tree (kskill-tested-tree.sh), as every kskill-ci-* copy.
+#
+# .kheona.json `workflows.ci.packages` (required here): an array of "path" or
+#   {"path": "packages/flutter/client",    the package folder, relative to the root
+#    "failUnder": 90,                      pure-Dart coverage threshold (package:coverage); ignored on a Flutter package
+#    "formatPaths": ["lib", "test"],       folders `dart format` checks, relative to the package (default lib, test)
+#    "checks": ["dart run tool/x.dart"]}   commands run from the package folder after its tests, each must exit 0
+# `workflows.ci.checks` (the root's commands) has no root project to run in: refused, move them to a package.
+# .kheona.json `phase`: as the Flutter CI ("bootstrap" reports failUnder and accepts a package with no test/).
+# Variable: KSKILL_TOKEN_BROKER_URL (the repository check; the private git dependencies).
+name: Kheona Skill · CI
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: Ignored (packages build no Docker image); every kskill-ci.yml takes the same inputs.
+        type: boolean
+        default: true
+      called:
+        type: boolean
+        default: false
+      stack:
+        description: The stack, for the job names.
+        type: string
+        default: ''
+
+concurrency:
+  group: kskill-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  KSKILL_BOT: ${{ vars.KSKILL_BOT }}
+  KSKILL_LIB_REPO: ${{ vars.KSKILL_LIB_REPO }}
+
+jobs:
+  plan:
+    name: Read the packages
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.reuse.outputs.reused != 'true' }}
+      phase: ${{ steps.phase.outputs.phase }}
+      flutter: ${{ steps.packages.outputs.flutter }}
+      node: ${{ steps.packages.outputs.node }}
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Record the tested tree
+        id: tree
+        if: github.event_name == 'pull_request'
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-tested-tree.sh" record
+
+      - name: Upload the tested tree
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kskill-tested-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ steps.tree.outputs.file }}
+          retention-days: 14
+          overwrite: true
+
+      - name: Look for a green PR run of this tree
+        id: reuse
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-tested-tree.sh" find
+
+      - name: Check the repository
+        if: steps.reuse.outputs.reused != 'true'
+        uses: $/.github/actions/kskill-repo-check
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          fork: ${{ github.event.repository.fork }}
+          sentry-project: ${{ vars.SENTRY_PROJECT }}
+
+      - name: Read the phase
+        id: phase
+        if: steps.reuse.outputs.reused != 'true'
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then bash "$KSKILL_HOME/.github/scripts/kskill-phase.sh" --ship; else bash "$KSKILL_HOME/.github/scripts/kskill-phase.sh"; fi
+
+      - name: Read the packages
+        id: packages
+        if: steps.reuse.outputs.reused != 'true'
+        run: |
+          if [ -f .kheona.json ] && [ "$(jq -c '.workflows.ci.checks // []' .kheona.json)" != '[]' ]; then
+            echo "::error file=.kheona.json::workflows.ci.checks run at the root, and this repository has no project there: move them to a package's \"checks\" (workflows.ci.packages)."
+            exit 1
+          fi
+          node "$KSKILL_HOME/scripts/kskill-callers.mjs" packages | tee -a "$GITHUB_OUTPUT"
+
+  flutter:
+    name: ${{ matrix.package.path }}
+    needs: plan
+    if: needs.plan.outputs.run == 'true' && needs.plan.outputs.flutter != '[]' && needs.plan.outputs.flutter != ''
+    permissions:
+      contents: read
+      id-token: write          # the private git dependencies' token (kskill-pub-git-auth.sh)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.flutter) }}
+    env:
+      PKG: ${{ matrix.package.path }}
+    steps:
+      - name: Reach this version's files
+        uses: $/.github/actions/kskill-home
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The package's own pin first (.fvmrc, .fvm/fvm_config.json, an exact `environment: flutter:`), else the root's.
+      - name: Read the Flutter version
+        id: flutter
+        run: |
+          if ! bash "$KSKILL_HOME/.github/scripts/kskill-flutter-version.sh" "$PKG" > "$RUNNER_TEMP/flutter.txt" 2>/dev/null; then
+            bash "$KSKILL_HOME/.github/scripts/kskill-flutter-version.sh" . > "$RUNNER_TEMP/flutter.txt"
+          fi
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/flutter.txt"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ steps.flutter.outputs.version }}
+          channel: ${{ steps.flutter.outputs.channel }}
+          cache: true
+
+      - name: Confirm the Flutter version
+        env:
+          WANT: ${{ steps.flutter.outputs.version }}
+        run: |
+          have=$(flutter --version --machine | jq -r .frameworkVersion)
+          if [ "$have" != "$WANT" ]; then
+            echo "::error::Flutter $have installed, $WANT pinned."
+            exit 1
+          fi
+          echo "Flutter $have"
+
+      - name: Reach the private git dependencies
+        env:
+          KSKILL_TOKEN_BROKER_URL: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-pub-git-auth.sh" setup "$PKG"
+
+      - name: Check formatting
+        env:
+          FORMAT_PATHS: ${{ toJSON(matrix.package.formatPaths) }}
+        working-directory: ${{ matrix.package.path }}
+        run: |
+          paths=()
+          while IFS= read -r p; do [ ! -e "$p" ] || paths+=("$p"); done < <(jq -r '.[]' <<<"$FORMAT_PATHS")
+          if [ ${#paths[@]} -eq 0 ]; then
+            echo "::error::$PKG: none of its formatPaths ($(jq -r 'join(", ")' <<<"$FORMAT_PATHS")) exists: nothing would be format-checked."
+            exit 1
+          fi
+          dart format --output=none --set-exit-if-changed "${paths[@]}"
+
+      # Install from its own lockfile, analyze, test (kskill-flutter-package.sh, as for a package next to an app).
+      - name: Install, analyze and test
+        env:
+          FAIL_UNDER: ${{ matrix.package.failUnder }}
+          PHASE: ${{ needs.plan.outputs.phase }}
+        run: |
+          if [ "$PHASE" = bootstrap ] && [ -n "$FAIL_UNDER" ]; then
+            echo "::notice::$PKG: failUnder $FAIL_UNDER not enforced in the bootstrap phase."; FAIL_UNDER=""
+          fi
+          if [ ! -d "$PKG/test" ] && [ "$PHASE" != bootstrap ]; then
+            echo "::error::$PKG has no test/ directory: accepted only in the bootstrap phase (.kheona.json phase)."
+            exit 1
+          fi
+          bash "$KSKILL_HOME/.github/scripts/kskill-flutter-package.sh" "$PKG" "$FAIL_UNDER"
+
+      - name: Run the package's checks
+        if: toJSON(matrix.package.checks) != '[]'
+        env:
+          CHECKS: ${{ toJSON(matrix.package.checks) }}
+        working-directory: ${{ matrix.package.path }}
+        run: |
+          status=0
+          while IFS= read -r cmd; do
+            echo "::group::$cmd"
+            bash -c "$cmd" || { echo "::error::$PKG: check failed: $cmd"; status=1; }
+            echo "::endgroup::"
+          done < <(jq -r '.[]' <<<"$CHECKS")
+          exit "$status"
+
+      # As the Flutter CI: news, not a gate (the step shows failed, the job passes). On a PR only when it changes this
+      # package's pubspec.lock or osv-scanner.toml.
+      - name: Scan the lockfile for known vulnerabilities
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          OSV_SCANNER_VERSION: v2.6.0
+          OSV_SCANNER_SHA256: ca69b3d3cd08f889a49dc0a383122f71cc528b83803671df5fd874d97485b108 # osv-scanner_linux_amd64
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -o pipefail
+          [ -f "$PKG/pubspec.lock" ] || { echo "No $PKG/pubspec.lock to scan."; exit 0; }
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # shellcheck disable=SC2016 # why: the single-quoted string is a jq program; $n is a jq variable
+            if files=$(gh api "repos/$GH_REPO/compare/$BASE...$HEAD" --jq '.files | length as $n | if $n >= 300 then "MANY" else .[].filename end'); then
+              if ! grep -qx MANY <<<"$files" && ! grep -qxE "$PKG/(pubspec\.lock|osv-scanner\.toml)" <<<"$files"; then
+                echo "This PR changes neither $PKG/pubspec.lock nor its osv-scanner.toml: no OSV scan."; exit 0
+              fi
+            fi
+          fi
+          curl -sSfL --retry 5 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          if ! "$RUNNER_TEMP/osv-scanner" scan source --lockfile="$PKG/pubspec.lock" --format table | tee "$RUNNER_TEMP/osv.txt"; then
+            echo "::warning::OSV-Scanner reports known vulnerabilities in $PKG/pubspec.lock: see this step's log (not a gate)."
+            { echo "### OSV scan: $PKG"; echo; echo '```'; head -100 "$RUNNER_TEMP/osv.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Name the coverage report
+        id: artifact
+        if: always()
+        run: echo "name=coverage-lcov-$(tr '/' '-' <<<"$PKG")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: ${{ matrix.package.path }}/coverage/lcov.info
+          if-no-files-found: warn
+          retention-days: 14
+
+  node:
+    name: Node packages
+    needs: plan
+    if: needs.plan.outputs.run == 'true' && needs.plan.outputs.node != '[]' && needs.plan.outputs.node != ''
+    permissions: {}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 2
+    steps:
+      - name: Refuse the Node packages
+        env:
+          PACKAGES: ${{ needs.plan.outputs.node }}
+        run: |
+          echo "::error::node packages: not supported yet ($(jq -r 'map(.path) | join(", ")' <<<"$PACKAGES")). A repository with no project at its root verifies Flutter and Dart packages only; give a Node package its own repository, or a package.json at the root."
+          exit 1

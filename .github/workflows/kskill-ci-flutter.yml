@@ -32,7 +32,12 @@
 #   iosPackages       boolean   default: true when ios/ exists. Runs the `iOS packages` job (above).
 #   packages          array     default: []. Local packages verified on their own (kskill-flutter-package.sh):
 #                               "packages/x" or {"path": "packages/x", "failUnder": 90}. failUnder is the
-#                               pure-Dart threshold, ignored on a Flutter package.
+#                               pure-Dart threshold, ignored on a Flutter package. A repository with no app at
+#                               its root and only packages is the stack "packages": kskill-ci-packages.yml, one
+#                               job per package.
+# Private git dependencies: a pubspec naming a git repository of this repository's owner (SSH or HTTPS) is fetched
+# with the token broker's shared read-only token (kskill-pub-git-auth.sh, before every `pub get`). The broker's
+# policy lists each such repository under `shared.<owner>`, and the App is installed on it with contents: read.
 # .kheona.json `phase` (kskill-phase.sh): "bootstrap" passes an app with no test/ directory yet and reports the
 # packages' failUnder without failing on it; "established" (the default) requires both. A run on a version tag
 # (the delivery's gate) fails while the repository is in bootstrap.
@@ -218,6 +223,14 @@ jobs:
             exit 1
           fi
           echo "Flutter $have"
+
+      # A git dependency on a private repository of this repository's owner: fetched over HTTPS with the token
+      # broker's shared read-only token, for this job only (kskill-pub-git-auth.sh: nothing written to the tree).
+      - name: Reach the private git dependencies
+        if: steps.reuse.outputs.reused != 'true'
+        env:
+          KSKILL_TOKEN_BROKER_URL: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-pub-git-auth.sh" setup
 
       # --enforce-lockfile: a bare `pub get` can resolve a transitive bump pubspec.lock does not pin.
       - name: Install dependencies
@@ -417,6 +430,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      id-token: write          # the private git dependencies' token (kskill-pub-git-auth.sh)
     steps:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
@@ -453,6 +467,11 @@ jobs:
           flutter-version: ${{ steps.flutter.outputs.version }}
           channel: ${{ steps.flutter.outputs.channel }}
           cache: true
+
+      - name: Reach the private git dependencies
+        env:
+          KSKILL_TOKEN_BROKER_URL: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-pub-git-auth.sh" setup
 
       - name: Install dependencies
         run: flutter pub get --enforce-lockfile

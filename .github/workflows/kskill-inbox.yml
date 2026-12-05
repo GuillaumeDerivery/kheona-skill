@@ -341,6 +341,10 @@ jobs:
   #     parent (the parent's history was rewritten: the issue says how to reset the fork). No schedule: the parent's notice is the only
   #     path, and the Kheona doctor is the safety net (a fork behind its parent with no sync PR is a map rule, whose
   #     remedy dispatches this job).
+  # Tags: after the sync, the parent's tags the fork lacks are pushed once their commit is on the fork's default
+  # branch (.github/scripts/kskill-mirror-tags.sh): a fork consumed by a version tag (a dependency's `ref:`) needs them.
+  # An existing tag is never moved or deleted; one that differs from the parent's is reported. The parent notifies its
+  # forks on a tag's push too, so a release tag reaches them without waiting for the next commit.
   # The fast-forward is the only push to the fork's default branch. `Kheona Skill · PR` merges a sync PR with a merge
   # commit once CI and Claude's review (OK to merge) passed it, where the fork's default branch deploys nothing to
   # production; otherwise a person merges it, because a fork's merge can deploy. Production stays a version tag a
@@ -478,6 +482,14 @@ jobs:
         run: |
           git push origin "refs/remotes/upstream/$PARENT_BRANCH:refs/heads/$BASE"
           echo "$BASE fast-forwarded to $PARENT ($BEHIND new commit(s))." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The parent's tags the fork lacks, once their commit is on the fork's default branch (now, after a fast-forward;
+      # after the sync PR's merge, at a later sync): a fork consumed by a version tag needs them. Never moves or deletes
+      # a tag; one that differs from the parent's is reported (kskill-mirror-tags.sh). Pushed with the App token: in a
+      # fork, the deploy and the delivery skip a tag the App pushed (a person publishes the release, then starts them).
+      - name: Mirror the parent's tags
+        if: steps.merge.outputs.status != '' && steps.merge.outputs.status != 'unrelated'
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-mirror-tags.sh"
 
       - name: Open or update the PR
         if: steps.merge.outputs.status == 'merged'
@@ -1278,6 +1290,12 @@ jobs:
             exit 1
           fi
           echo "Flutter $have, Dart $(dart --version 2>&1 | awk '{print $4}')"
+
+      # A git dependency on a private repository of the owner (kskill-pub-git-auth.sh: the broker's shared token).
+      - name: Reach the private git dependencies
+        env:
+          KSKILL_TOKEN_BROKER_URL: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-pub-git-auth.sh" setup
 
       # Not --enforce-lockfile: the SDK pins some packages itself (flutter_test's), so the lock may have to move.
       - name: Resolve the dependencies with the new SDK

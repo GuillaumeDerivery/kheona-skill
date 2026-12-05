@@ -57,6 +57,10 @@ inputs:
     description: How long each deployment may take to become ready (kubectl duration).
     required: false
     default: 5m
+  secret-files:
+    description: 'BuildKit secret files, "id=path" per line (a private git dependency''s git config); never build arguments, never in a layer.'
+    required: false
+    default: ''
   image-digest:
     description: When set (sha256:...), deploy this image of the repository and build nothing (a rollback).
     required: false
@@ -239,6 +243,8 @@ runs:
         # GIT_SHA, the commit the image was built from, reported by the service (e.g. /healthcheck `commit`),
         # then the environment's own build arguments (.kheona.json workflows.cd.<env>.buildArgs).
         build-args: ${{ steps.build.outputs.args }}
+        # Mounted by the Dockerfile's RUN --mount=type=secret only: in no layer, no cache entry, no image history.
+        secret-files: ${{ inputs.secret-files }}
         # Layers cached in the Actions cache, per platform and repository: an unchanged
         # dependency layer is not rebuilt. A cache that cannot be written never fails the deploy.
         cache-from: type=gha,scope=${{ steps.cache.outputs.scope }}

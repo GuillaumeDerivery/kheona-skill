@@ -244,6 +244,9 @@
       "push": {
         "branches": [
           "main"
+        ],
+        "tags": [
+          "**"
         ]
       }
     },

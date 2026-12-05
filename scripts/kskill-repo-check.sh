@@ -65,6 +65,8 @@ stack=""
 [ -f package.json ] && stack=node
 { [ -f Pipfile ] || [ -f pyproject.toml ]; } && stack=python
 [ -f pubspec.yaml ] && stack=flutter
+# No project at the root, only packages (.kheona.json workflows.ci.packages): kskill-ci-packages.yml.
+[ -z "$stack" ] && [ -n "$(cfg '.workflows.ci.packages[0]')" ] && stack=packages
 
 # 1. The callers, the settings' Renovate preset.
 callers=$(node "$SKILL/scripts/kskill-callers.mjs" check --repo "$REPO" --json) || true

@@ -205,6 +205,32 @@ stores. The backend hosts are usually compiled in (`--dart-define`): each enviro
 (`buildArgs`) into its own `ecrRepository`. `prod: false` keeps the web out of production without touching the
 stores.
 
+**Private git dependencies.** A package fetched from a private repository of the same owner
+(`dependencies: x: git: {url: git@github.com:<owner>/<repo>.git, path: ..., ref: v1.2.3}`, or its https URL) needs no
+SSH key in CI: before every `pub get` (the gate, the `iOS packages` job, both store lanes, each package's job) the
+workflows ask the token broker for its shared read-only token and rewrite that owner's GitHub URLs to HTTPS with it,
+through git's `insteadOf`, for that job only (`.github/scripts/kskill-pub-git-auth.sh`; masked, never written to the
+tree or the checkout's git config). No git URL of the owner in any `pubspec.yaml` or `pubspec.lock`: nothing is asked.
+- The broker's policy lists each dependency under `shared.<owner>` (`terraform/token-broker`), and the App is
+  installed on it with **contents: read**. Missing: a warning, then `pub get` fails naming the package.
+- The web image: the deploy hands the build a git config with the same rewrite as the BuildKit secret
+  `kskill_gitconfig` (never a build argument, so no layer or history holds it), deleted after the build. The
+  `Dockerfile` mounts it where it runs pub:
+  `RUN --mount=type=secret,id=kskill_gitconfig,target=/root/.gitconfig flutter pub get --enforce-lockfile`.
+- A dependency pinned at a version tag of a fork needs the fork to carry the tag: the fork's upstream sync copies the
+  parent's tags (the inbox's sync-upstream job, `.github/scripts/kskill-mirror-tags.sh`).
+
+**Packages only, no app at the root.** A repository of Flutter or Dart packages (`packages/flutter/client`, ...)
+with no `pubspec.yaml` at the root lists them in `.kheona.json`:
+`"workflows": {"ci": {"packages": [{"path": "packages/flutter/client"}, "packages/dart/core"]}}`. Its stack is then
+`packages` (`scripts/kskill-callers.mjs stack`): the callers are generated, and the gate
+(`.github/workflows/kskill-ci-packages.yml`) runs one job per package, from its own lockfile and Flutter pin: format
+check, `pub get --enforce-lockfile`, analyze, tests with coverage (a pure-Dart package's `failUnder` enforced), the
+package's own `checks`, the OSV scan of its lockfile. A package's stack is read from its own folder; a Node package
+(`package.json`) is accepted by the configuration and refused by the gate ("node packages: not supported yet").
+release-please releases each package as its own component (`release-please-config.json` with one entry per path and
+`include-component-in-tag: true`: tags `<component>-vX.Y.Z`; `scripts/kskill-setup.sh --apply` writes it).
+
 ## K3 — Code health
 
 ```bash

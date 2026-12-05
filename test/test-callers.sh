@@ -87,6 +87,32 @@ out=$(node "$C" stack --repo "$R" 2>&1); check "... and the gate's stack read fa
 R=$T/inf; mkdir -p "$R"; echo '{"role":"infra"}' > "$R/.kheona.json"; w "$R"
 check "infra: the PR alone" "$(ls "$R/.github/workflows" | tr '\n' ' ')" '^kskill-pr.yml $'
 check "... the stack: infra, no stack named in the caller" "$(node "$C" stack --repo "$R" | head -1):$(grep -c 'stack:' "$R/.github/workflows/kskill-pr.yml")" '^stack=infra:0$'
+# packages only: no project at the root, workflows.ci.packages (string and object forms).
+R=$T/pk; mkdir -p "$R/packages/flutter/client" "$R/packages/dart/core" "$R/packages/node/web"
+: > "$R/packages/flutter/client/pubspec.yaml"; : > "$R/packages/dart/core/pubspec.yaml"; echo '{}' > "$R/packages/node/web/package.json"
+echo '{"role":"library","workflows":{"ci":{"packages":[{"path":"packages/flutter/client"},"packages/dart/core",{"path":"packages/node/web/","failUnder":80,"checks":["npm run x"]}]}}}' > "$R/.kheona.json"
+check "packages only: a stack, not 'No stack'" "$(node "$C" stack --repo "$R" 2>&1 | tr '\n' ' '):$?" '^stack=packages deploys=false :0$'
+w "$R"
+check "... the CI callers, no deploy or delivery" "$(ls "$R/.github/workflows" | tr '\n' ' ')" '^kskill-claude.yml kskill-inbox.yml kskill-main.yml kskill-pr.yml kskill-release-please.yml kskill-sync-upstream.yml $'
+node "$C" check --repo "$R"; check "... and the check passes" "$?" '^0$'
+m=$(node "$C" packages --repo "$R")
+check "the matrix: each package by the stack of its own folder" "$(sed -n 's/^flutter=//p' <<<"$m" | jq -c 'map(.path)')" '^\["packages/flutter/client","packages/dart/core"\]$'
+check "... the string form and the object form alike" "$(sed -n 's/^flutter=//p' <<<"$m" | jq -c '.[1] | [.failUnder, .formatPaths, .checks]')" '^\["",\["lib","test"\],\[\]\]$'
+check "... node packages apart, a trailing / dropped" "$(sed -n 's/^node=//p' <<<"$m" | jq -c 'map([.path, .failUnder, .checks[0]])')" '^\[\["packages/node/web",80,"npm run x"\]\]$'
+echo '{"workflows":{"ci":{"packages":["packages/flutter/client","packages/missing"]}}}' > "$R/.kheona.json"
+out=$(node "$C" packages --repo "$R" 2>&1); check "a package with no manifest fails the plan, by name" "$?:$out" '^1:.*packages/missing has no pubspec.yaml'
+echo '{"workflows":{"ci":{"packages":["../outside"]}}}' > "$R/.kheona.json"
+out=$(node "$C" packages --repo "$R" 2>&1); check "a path outside the repository is refused" "$?:$out" '^1:.*inside the repository'
+check "... the stack still reads 'packages' (the plan says what is wrong)" "$(node "$C" stack --repo "$R" | head -1)" '^stack=packages$'
+mkdir -p "$R/packages/x"; : > "$R/pubspec.yaml"; echo '{"workflows":{"ci":{"packages":["packages/flutter/client"]}}}' > "$R/.kheona.json"
+check "an app at the root with packages: still flutter (unchanged)" "$(node "$C" stack --repo "$R" | head -1)" '^stack=flutter$'
+# The gate routes the stack to the packages workflow: one matrix job per Flutter package, Node refused clearly.
+CI=$HERE/.github/workflows
+check "kskill-ci.yml accepts the stack" "$(grep -c 'node | python | flutter | infra | packages' "$CI/kskill-ci.yml")" '^1$'
+check "... and calls kskill-ci-packages.yml for it" "$(grep -A8 '^  packages:' "$CI/kskill-ci.yml" | tr '\n' ' ')" "stack == 'packages'.*uses: ./.github/workflows/kskill-ci-packages.yml"
+check "the packages CI: a matrix over the plan's Flutter packages" "$(grep -c 'package: \${{ fromJSON(needs.plan.outputs.flutter) }}' "$CI/kskill-ci-packages.yml")" '^1$'
+check "... from each package's own lockfile" "$(grep -c 'kskill-flutter-package.sh" "\$PKG"' "$CI/kskill-ci-packages.yml")" '^1$'
+check "... node packages: not supported yet" "$(grep -c 'node packages: not supported yet' "$CI/kskill-ci-packages.yml")" '^1$'
 out=$(node "$C" write --repo "$T" --self owner/kheona-skill --sha abc --version v1.2.3 2>&1); check "a short SHA is refused" "$?" '^64$'
 out=$(node "$C" write --repo "$T" --self owner/kheona-skill --sha $SHA --version v1 2>&1); check "a version that is not vX.Y.Z is refused" "$?" '^64$'
 echo "$pass passed, $failed failed"; [ "$failed" = 0 ]

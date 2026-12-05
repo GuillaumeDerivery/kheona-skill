@@ -58,6 +58,8 @@ Flutter delivery receives these through its caller, `kskill-deliver.yml`. Androi
 
 `KSKILL_APP_PRIVATE_KEY` is a Cloudflare Worker secret, not a repository secret: the GitHub App's key in PKCS#8. A job proves who it is with its OIDC identity and receives a short-lived token, so no repository ever holds the key. See [terraform/token-broker/README.md](../terraform/token-broker/README.md).
 
+A Flutter or Dart package's private git dependency (a pubspec naming a git repository of the same owner) is fetched with the broker's shared read-only token: list that repository under the policy's `shared.<owner>`, and install the App on it with **contents: read**. Nothing else to set; no SSH key, no deploy key.
+
 ## Variables
 
 Every value comes from the calling repository, set as an Actions variable on the repository itself (on GitHub Free, organization variables don't reach private repositories). Secrets are above; `.github/callers.json` lists what each workflow takes.

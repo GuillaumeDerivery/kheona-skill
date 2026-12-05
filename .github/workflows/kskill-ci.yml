@@ -4,8 +4,9 @@
 # Purpose: one gate, whatever the stack: it reads the stack from the repository and runs that stack's CI
 # Effect: none of its own: runs the stack's CI
 # The stack is the repository's, as the callers' generator reads it (scripts/kskill-callers.mjs stack): pubspec.yaml =
-# flutter, Pipfile or pyproject.toml = python, package.json = node, else .kheona.json's role "infra" = infra. No stack
-# fails the gate, never passes it silently. The callers never name a stack.
+# flutter, Pipfile or pyproject.toml = python, package.json = node, else .kheona.json's role "infra" = infra, else
+# .kheona.json workflows.ci.packages = packages (no project at the root: kskill-ci-packages.yml, one job per package).
+# No stack fails the gate, never passes it silently. The callers never name a stack.
 name: Kheona Skill · CI
 
 on:
@@ -56,7 +57,7 @@ jobs:
           GIVEN: ${{ inputs.stack }}
         run: |
           if [ -n "$GIVEN" ]; then
-            case $GIVEN in node | python | flutter | infra) ;; *) echo "::error::Unknown stack '$GIVEN': node, python, flutter or infra."; exit 1 ;; esac
+            case $GIVEN in node | python | flutter | infra | packages) ;; *) echo "::error::Unknown stack '$GIVEN': node, python, flutter, infra or packages."; exit 1 ;; esac
             echo "stack=$GIVEN" | tee -a "$GITHUB_OUTPUT"
           else
             read_stack=$(node "$KSKILL_HOME/scripts/kskill-callers.mjs" stack)
@@ -104,5 +105,16 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/kskill-ci-infra.yml
+    with:
+      image: ${{ inputs.image }}
+
+  packages:
+    needs: stack
+    if: needs.stack.outputs.stack == 'packages'
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/kskill-ci-packages.yml
     with:
       image: ${{ inputs.image }}

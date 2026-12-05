@@ -39,7 +39,8 @@ note() { printf 'note  %s\n' "$1"; }
 cfg() { jq -r "$1 // empty" "$DIR/.kheona.json" 2>/dev/null; }
 stack() {
   if [ -f "$DIR/pubspec.yaml" ]; then echo flutter; elif [ -f "$DIR/package.json" ]; then echo node
-  elif [ -f "$DIR/pyproject.toml" ] || [ -f "$DIR/Pipfile" ]; then echo python; elif ls "$DIR"/*.tf "$DIR"/terraform >/dev/null 2>&1; then echo infra; fi
+  elif [ -f "$DIR/pyproject.toml" ] || [ -f "$DIR/Pipfile" ]; then echo python; elif ls "$DIR"/*.tf "$DIR"/terraform >/dev/null 2>&1; then echo infra
+  elif jq -e '(.workflows.ci.packages // []) | length > 0' "$DIR/.kheona.json" >/dev/null 2>&1; then echo packages; fi
 }
 
 # A person at the keyboard: a terminal on stdin (KSKILL_SETUP_TTY=1 stands for one in the tests).
@@ -102,6 +103,12 @@ ships=true
 [ "$ROLE" = library ] && ships=true  # a library releases too: its tag notifies its consumers
 if ! $ships; then ok "release files (nothing releases here)"
 elif [ -f "$DIR/release-please-config.json" ] && [ -f "$DIR/.release-please-manifest.json" ]; then ok "release files"
+elif $APPLY && [ "$STACK" = packages ]; then
+  # One release-please component per package (tags <component>-vX.Y.Z), its type from its own folder.
+  pkgs=$(node "$SKILL/scripts/kskill-callers.mjs" packages --repo "$DIR" | sed -nE 's/^(flutter|node)=//p' | jq -s 'add')
+  [ -f "$DIR/release-please-config.json" ] || jq '{"include-component-in-tag": true, packages: (map({key: .path, value: {"release-type": (if .stack == "node" then "node" else "dart" end), component: (.path | split("/") | last)}}) | from_entries)}' <<<"$pkgs" > "$DIR/release-please-config.json"
+  [ -f "$DIR/.release-please-manifest.json" ] || jq 'map({key: .path, value: "0.1.0"}) | from_entries' <<<"$pkgs" > "$DIR/.release-please-manifest.json"
+  did "release files (one component per package)"
 elif $APPLY; then
   case "$STACK" in node) type=node; v=$(jq -r '.version // empty' "$DIR/package.json") ;;
     flutter) type=dart; v=$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' "$DIR/pubspec.yaml") ;;

@@ -38,8 +38,10 @@
 # readable from every other fork.
 #
 # Secrets: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY (only without awsRoleArn); KSKILL_TOKEN_BROKER_URL (variable: the
-# gate's repository check, the private lib submodule, and recording the digest in the release); SLACK_WEBHOOK_URL
-# (optional).
+# gate's repository check, the private lib submodule, a Flutter web build's private git dependencies, and recording
+# the digest in the release); SLACK_WEBHOOK_URL (optional).
+# A Flutter web build's private git dependencies (its pubspec names a git repository of this owner) reach the Docker
+# build as the BuildKit secret `kskill_gitconfig` (kskill-pub-git-auth.sh --gitconfig), deleted after the build.
 #
 # .kheona.json `workflows.cd` (a missing key means the default):
 #   target              string   "eks"  "eks", or "custom": the repository's own workflow deploys (above)
@@ -118,9 +120,12 @@ jobs:
   # Runs before the gate so a refused release, a missing setting or secret fails in seconds, not after the tests.
   plan:
     name: Check the release and read the deploy settings
+    # Not a tag the App pushed in a fork (the parent's tag, mirrored by the upstream sync): a person publishes the
+    # fork's release and starts this workflow on the tag.
     if: >-
-      (!startsWith(github.ref, 'refs/tags/') && vars.KSKILL_CD_STAGING != 'false') ||
-      (startsWith(github.ref, 'refs/tags/') && vars.KSKILL_CD_PROD != 'false')
+      ((!startsWith(github.ref, 'refs/tags/') && vars.KSKILL_CD_STAGING != 'false') ||
+      (startsWith(github.ref, 'refs/tags/') && vars.KSKILL_CD_PROD != 'false'))
+      && !(github.event.repository.fork && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && vars.KSKILL_BOT != '' && github.triggering_actor == vars.KSKILL_BOT)
     runs-on: ubuntu-26.04
     timeout-minutes: 50     # the release check waits up to 45 min for Main on the commit before
     permissions:
@@ -471,11 +476,23 @@ jobs:
         env:
           ENVIRONMENT: ${{ needs.plan.outputs.environment }}
 
+      # A Flutter web image whose pubspec names a private git repository of this owner: the build gets a git config
+      # that rewrites those URLs with the broker's shared read-only token, as a BuildKit secret (`kskill_gitconfig`),
+      # never a build argument, so no layer and no image history holds it. The Dockerfile mounts it where it runs
+      # pub: `RUN --mount=type=secret,id=kskill_gitconfig,target=/root/.gitconfig flutter pub get --enforce-lockfile`.
+      - name: Give the build the private git dependencies
+        id: pubgit
+        if: ${{ !inputs.dry_run && needs.image.outputs.digest == '' && hashFiles('pubspec.yaml') != '' }}
+        env:
+          KSKILL_TOKEN_BROKER_URL: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+        run: bash "$KSKILL_HOME/.github/scripts/kskill-pub-git-auth.sh" setup --gitconfig "$RUNNER_TEMP/kskill-gitconfig"
+
       - name: Build and deploy
         id: eks
         if: ${{ !inputs.dry_run }}
         uses: $/.github/actions/kskill-deploy-eks
         with:
+          secret-files: ${{ steps.pubgit.outputs.gitconfig != '' && format('kskill_gitconfig={0}', steps.pubgit.outputs.gitconfig) || '' }}
           role-arn: ${{ needs.plan.outputs.aws-role-arn }}
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
@@ -491,6 +508,12 @@ jobs:
           image-digest: ${{ needs.image.outputs.digest }}
           version: ${{ needs.plan.outputs.version }}
           app-version: ${{ needs.plan.outputs.app-version }}
+
+      - name: Delete the build's git config
+        if: always() && steps.pubgit.outputs.gitconfig != ''
+        env:
+          FILE: ${{ steps.pubgit.outputs.gitconfig }}
+        run: rm -f "$FILE"
 
       # The App token, contents write on this repository only: the job's own token only reads.
       - name: Mint the App token

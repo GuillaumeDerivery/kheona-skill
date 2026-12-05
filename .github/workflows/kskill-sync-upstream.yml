@@ -1,10 +1,12 @@
 # This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
 # not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# Trigger: a push to the default branch of a repository meant to be forked
+# Trigger: a push to the default branch, or a tag's push, of a repository meant to be forked
 # Purpose: notifies each fork (repository_dispatch upstream-updated), whose inbox opens the sync PR
 # Effect: nothing here: sends the notice
-# the PARENT side of a repository meant to be forked: every push to the default branch (not in a fork) sends
-# `repository_dispatch` `upstream-updated` to each of its forks (listed through the GitHub API, nothing to maintain).
+# the PARENT side of a repository meant to be forked: every push to the default branch and every tag's push (a release;
+# not in a fork) sends `repository_dispatch` `upstream-updated` to each of its forks (listed through the GitHub API,
+# nothing to maintain). The fork's sync then also copies the parent's tags it lacks (kskill-mirror-tags.sh): a release
+# tag is created after its merge's push, so without the tag's own notice it would reach the forks one commit late.
 # The fork side, merging the parent into chore/sync-upstream and opening the PR, is the `sync-upstream` job of
 # `Kheona Skill · Inbox` (kskill-inbox.yml), which receives that notice; the Kheona doctor is the safety net (a fork
 # behind its parent with no sync PR is a map rule, whose remedy dispatches that job).
@@ -31,7 +33,7 @@ env:
 jobs:
   notify:
     name: Notify the forks
-    # Parent side: a push to main tells every fork right away.
+    # Parent side: a push to main, or a tag's push, tells every fork right away.
     if: ${{ !github.event.repository.fork }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5

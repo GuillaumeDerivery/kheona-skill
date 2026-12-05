@@ -5,7 +5,8 @@
 # with the token given), then
 #   node     kskill-node-config.sh ci (the Node version file, the lib, `workflows.ci.env`, the gate's npm scripts),
 #            setup-node, the lib's `npm ci` + build, `npm ci`
-#   flutter  kskill-flutter-version.sh, flutter-action, `flutter pub get --enforce-lockfile`
+#   flutter  kskill-flutter-version.sh, flutter-action, the private git dependencies (kskill-pub-git-auth.sh, with the
+#            token given), `flutter pub get --enforce-lockfile`
 #   python   kskill-python-version.sh, setup-python, pipenv (input pipenv-version), `pipenv install --dev --deploy`
 # The stack is the root manifest's (as kskill-repo-check.sh reads it): pubspec.yaml = flutter, Pipfile or
 # pyproject.toml = python, package.json = node; none = nothing to set up. Each stack's helper script is the one its CI
@@ -110,6 +111,14 @@ runs:
         flutter-version: ${{ steps.flutter.outputs.version }}
         channel: ${{ steps.flutter.outputs.channel }}
         cache: true
+
+    # A git dependency on a private repository of the owner: the same read-only token (kskill-pub-git-auth.sh).
+    - name: Reach the private git dependencies
+      if: steps.stack.outputs.stack == 'flutter'
+      shell: bash
+      env:
+        PUB_GIT_TOKEN: ${{ inputs.token }}
+      run: bash "$KSKILL_HOME/.github/scripts/kskill-pub-git-auth.sh" setup
 
     - name: Install the Flutter dependencies
       if: steps.stack.outputs.stack == 'flutter'

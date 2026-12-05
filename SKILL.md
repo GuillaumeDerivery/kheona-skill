@@ -176,7 +176,8 @@ states. Which jobs a repository needs: `scripts/kskill-repo-check.sh --json`, ke
   (K1.4); a library's release notifying the repositories that use it (`workflows.releasePlease.notify`), each opening
   its own bump PR (the inbox's bump-lib job); a parent's push notifying its forks (`kskill-sync-upstream.yml`), each
   fast-forwarded to it (a fork commits nothing of its own: its deploy settings are its `KSKILL_CD` variable, since
-  every fork of a network can read the others' commits); this repository's releases reaching every repository through
+  every fork of a network can read the others' commits) and given the parent's tags it lacks once their commit is on
+  its default branch (never moving one: a tag that differs is reported; a release tag notifies the forks too); this repository's releases reaching every repository through
   one Renovate PR. A link that cannot apply says why in `CLAUDE.md`.
 
 ## K2: CI/CD is a gate, least-privilege, pinned, and released deliberately
@@ -223,7 +224,8 @@ current version, with nothing hand-edited: `node scripts/kskill-callers.mjs chec
   the squash merge of release-please's PR by a person with write access, staging passed on the commit before.
   A rollback is the same workflow started by hand on an earlier tag (the release's image digest, when the registry still
   holds it); an app fixes forward. A fork releases production from a release a person publishes (the parent's version,
-  on `main`). A library's release PR merges once its gate passed (`workflows.releasePlease.merge: "gate"`); its tag
+  on `main`): the sync has copied the parent's tag, whose push by the App deploys nothing, so the person publishes the
+  release on that tag and starts the deploy or delivery on it by hand. A fork never runs release-please. A library's release PR merges once its gate passed (`workflows.releasePlease.merge: "gate"`); its tag
   deploys nothing. There is no `prod` branch.
 
   *Why:* publishing on every merge spends the CI budget on releases (a macOS minute bills 10×, and the deploy budget
@@ -252,7 +254,9 @@ current version, with nothing hand-edited: `node scripts/kskill-callers.mjs chec
   `role`): `node scripts/kskill-callers.mjs list --repo .`. Any other workflow is declared with its reason in
   `workflows.local`; an undeclared one fails the repository check. One shared workflow per job: `kskill-ci.yml` and
   `kskill-main.yml` read the stack (and whether `main` deploys staging) from the repository's files and `.kheona.json`
-  (`kskill-callers.mjs stack`), so no caller names a stack. A version bump is one Renovate PR moving every caller and
+  (`kskill-callers.mjs stack`), so no caller names a stack. A repository with no project at its root but with
+  `.kheona.json` `workflows.ci.packages` has the stack `packages`: one CI job per package, each package's stack read
+  from its own folder ([stacks/flutter.md](stacks/flutter.md); Node packages are refused for now). A version bump is one Renovate PR moving every caller and
   the preset pin; its post-upgrade step writes the callers again with that version's generator
   (`scripts/kskill-callers-regenerate.mjs`), so a caller whose content changes is right in the same PR. Where the
   step did not run (a Renovate run from an older version: its plan warns), CI says so and `write` regenerates the callers on that branch. `enforce.sh fast` flags an edit to a caller the moment it is written.
