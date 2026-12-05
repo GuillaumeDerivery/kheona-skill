@@ -228,7 +228,7 @@ jobs:
 
       # The users live under several owners: gh gets the token of the owner each command names.
       - name: Mint a token per owner
-        if: steps.release.outputs.releases_created == 'true' && (steps.config.outputs.topic != '' || steps.config.outputs.role == 'library')
+        if: steps.release.outputs.releases_created == 'true' && steps.config.outputs.topic != ''
         env:
           KSKILL_TOKEN_BROKER_URL: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
         run: node "$KSKILL_HOME/.github/scripts/kskill-app-tokens.mjs" "$RUNNER_TEMP/kskill-app" --install
