@@ -76,7 +76,9 @@ check "the parent's notice keeps its own job's concurrency" "$(awk '/^  notify:/
 I="$HERE/.github/workflows/kskill-inbox.yml"
 check "inbox: a library fork already in sync runs it"    "$(grep -B2 'uses: \$/\.github/actions/kskill-fork-release' "$I")" "status == 'current'"
 R="$HERE/.github/workflows/kskill-release-please.yml"
-check "release-please: a library's release notifies its forks" "$(grep -B4 'kskill-notify-forks\.sh' "$R")" "role == 'library'"
+check "release-please: a library's release notifies its forks" "$(grep -B12 'kskill-notify-forks\.sh' "$R")" "role == 'library'"
+check "... with a token per owner minted for it"            "$(grep -B12 'kskill-notify-forks\.sh' "$R")" 'KSKILL_APP_TOKENS="\$RUNNER_TEMP/kskill-owners/tokens\.json"'
+check "... and a broker refusal does not fail the release"  "$(grep -A3 'id: owners' "$R")" 'continue-on-error: true'
 check "... and its own owner's repositories through the script" "$(grep -v '^[[:space:]]*#' "$R" | grep -c 'kskill-notify-release\.sh')" '^1$'
 check "the caller of sync-upstream is unchanged (push to main)" "$(jq -c '."kskill-sync-upstream.yml".events' "$HERE/.github/callers.json")" '^\{"push":\{"branches":\["main"\]\}\}$'
 
