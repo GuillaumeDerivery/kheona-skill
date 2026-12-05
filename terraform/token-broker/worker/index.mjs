@@ -5,6 +5,8 @@
 //
 // POST /token   Authorization: Bearer <OIDC token>, body {repository?, shared?, permissions?}  -> {token, expiresAt}
 // POST /tokens  Authorization: Bearer <OIDC token>  -> {tokens: {"<owner>": "<token>"}}  (one per installation, policy.acrossOwners only)
+//               body {own: true}: only the asking repository's own owner, contents: write at most, every repository of
+//               that installation (policy.ownOwner or acrossOwners): a library fork's release notice to its organisation
 // GET  /healthcheck -> 200 {ok: true} when the App key signs a JWT GitHub accepts (GET /app), else 503 {ok: false, error}.
 //               No identity needed and nothing minted: the doctor polls it.
 //
@@ -16,6 +18,7 @@
 //   "maxPermissions": {"contents": "write", ...},     the ceiling; a request is clamped to it
 //   "shared": {"owner": ["owner/library"]},           read-only repositories per asking owner
 //   "acrossOwners": ["owner/runner"]                  repositories allowed to ask POST /tokens
+//   "ownOwner": ["owner/library-fork"]                repositories allowed to ask POST /tokens {own: true}
 // }
 const ISSUER = 'https://token.actions.githubusercontent.com';
 const API = 'https://api.github.com';
@@ -98,6 +101,16 @@ export async function handle(request, env, fetchImpl = fetch, now = Math.floor(D
     const jwt = await appJwt(env, now);
     if (pathname === '/tokens') {
       decide(claims, {}, { ...policy, maxPermissions: {} });
+      const asked = await request.json().catch(() => ({}));
+      if (asked?.own === true) {
+        const allowed = [...(policy.ownOwner || []), ...(policy.acrossOwners || [])].map((r) => r.toLowerCase());
+        if (!allowed.includes(claims.repository.toLowerCase())) throw new Refused(403, 'this repository may not work across its owner');
+        const max = policy.maxPermissions?.contents;
+        if (!LEVELS[max]) throw new Refused(403, 'permission contents not allowed');
+        const installation = await gh(fetchImpl, `/repos/${claims.repository}/installation`, jwt);
+        const minted = await gh(fetchImpl, `/app/installations/${installation.id}/access_tokens`, jwt, { method: 'POST', body: JSON.stringify({ permissions: { contents: LEVELS[max] > LEVELS.write ? 'write' : max } }) });
+        return json(200, { tokens: { [String(claims.repository_owner).toLowerCase()]: minted.token } });
+      }
       if (!(policy.acrossOwners || []).map((r) => r.toLowerCase()).includes(claims.repository.toLowerCase())) throw new Refused(403, 'this repository may not work across owners');
       const tokens = {};
       for (const i of await gh(fetchImpl, '/app/installations?per_page=100', jwt)) {

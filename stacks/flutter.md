@@ -221,6 +221,11 @@ on a private repository is **not supported**: `pub get` gets no credentials in C
   `flutter pub get`, analyze and test, and opens `fix(deps): bump <name> to <tag>`: `automerge` when they pass on the
   same major, a draft otherwise. The app sets the variable `KSKILL_LIB_REPO` to the library (`owner/library`) for a
   dispatch without a notice.
+- **Another organisation's app.** Each organisation holds its own fork of the SDK, and the app names it relatively:
+  `url = ../sdk.git` in `.gitmodules`, resolved against the app's own `owner/name`, so the same file reaches each
+  organisation's fork, a service fork's included. The fork mirrors the parent's release tags and notifies its own
+  organisation, and `bump-lib-flutter` moves the submodule to the fork's tag. See
+  [docs/library-forks.md](../docs/library-forks.md).
 
 **Packages only, no app at the root.** A repository of Flutter or Dart packages (`packages/flutter/client`, ...)
 with no `pubspec.yaml` at the root lists them in `.kheona.json`:

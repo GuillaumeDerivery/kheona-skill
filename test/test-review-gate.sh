@@ -199,5 +199,21 @@ check "release-please, unlabelled: skipped"                        "$(merge $P R
 reset; pr $P 'autorelease: pending' someone
 check "release-please, not example-app's: skipped"                  "$(merge $P ROLE=library)" 'opened by someone'
 
+# The upstream sync in a fork: a library fork's on green CI alone; any other fork's on the reviewed rules, unchanged.
+S=chore/sync-upstream
+reset; pr $S; put files.json '{"files":[{"path":".kheona.json"},{"path":"config/prod.json"}]}'
+check "library fork's sync, no review: merged"                    "$(merge $S FORK=true ROLE=library)" '^number=7$'
+check "... a merge commit"                                        "$(merge $S FORK=true ROLE=library)" '^method=--merge$'
+check "... said so"                                               "$(merge $S FORK=true ROLE=library)" "a library fork's upstream sync"
+check "a service fork's sync, no review: not merged (unchanged)"  "$(merge $S FORK=true ROLE=project)" 'touches .*prod'
+reset; pr $S; verdict blocking $HEAD
+check "library fork's sync, blocking at head: still stopped"      "$(merge $S FORK=true ROLE=library)" 'Claude review: blocking at'
+reset; pr $S '' someone
+check "library fork's sync, not the App's: left for a person"     "$(merge $S FORK=true ROLE=library)" 'opened by someone'
+reset; pr $S
+check "the sync outside a fork, even a library: left for a person" "$(merge $S FORK=false ROLE=library)" 'outside a fork'
+reset; pr $S; verdict ok $HEAD
+check "a service fork's sync, reviewed OK: merged as before"      "$(merge $S FORK=true ROLE=project)" '^number=7$'
+
 echo "$pass passed, $failn failed"
 [ "$failn" -eq 0 ]

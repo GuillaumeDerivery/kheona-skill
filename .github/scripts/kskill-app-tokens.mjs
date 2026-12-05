@@ -6,10 +6,13 @@
 // its parent. A workflow that touches only its own repository, or kheona-skill and lib, uses
 // the kskill-token action instead.
 //
-// Usage: node kskill-app-tokens.mjs <dir> [--install] [--self]
+// Usage: node kskill-app-tokens.mjs <dir> [--install] [--self | --own]
 //   --self: not every owner, only this repository's (its own token) and, for a fork, its parent's (the broker's
 //   /token with the parent named, which it checks): what a job inside one repository needs, such as the Sentry triage.
-//   Without it, POST /tokens, which the broker keeps for the repositories its policy lists in acrossOwners.
+//   --own: one token, this repository's owner, every repository of that installation (contents: write at most): POST
+//   /tokens {own: true}, which the broker keeps for its policy's ownOwner (and acrossOwners); a library fork's release
+//   notice to the repositories of its own organisation, never another's.
+//   Without either, POST /tokens, which the broker keeps for the repositories its policy lists in acrossOwners.
 // Env:   KSKILL_TOKEN_BROKER_URL, and the job's OIDC identity (id-token: write).
 // Writes <dir>/tokens.json ({ "<owner, lower case>": "<token>" }, mode 600) and two commands in <dir>/bin:
 //   gh                      runs the real gh with GH_TOKEN set to the token of the owner the command names
@@ -58,6 +61,8 @@ if (self) {
   const parentOwner = parent.split('/')[0].toLowerCase();
   if (parent && parentOwner !== owner) tokens[parentOwner] = (await ask('/token', { repository: parent })).token;
   else if (parent) console.log(`::warning::${parent} has this repository's owner: gh and git use this repository's token for it.`);
+} else if (process.argv.includes('--own')) {
+  ({ tokens } = await ask('/tokens', { own: true }));
 } else {
   ({ tokens } = await ask('/tokens'));
 }

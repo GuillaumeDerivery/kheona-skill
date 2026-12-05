@@ -1,0 +1,85 @@
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
+# not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# A library fork's own release step, the second half of the update flow (the first is the parent's notice and the
+# upstream sync). In a fork whose .kheona.json `role` is "library" (inherited from the parent through the sync):
+#   1. .github/scripts/kskill-fork-tags.sh: each parent release tag (vX.Y.Z, <component>-vX.Y.Z) whose commit is on
+#      this fork's default branch and which the fork lacks is created here; an existing tag is never moved or deleted,
+#      a conflicting one is reported and fails the step after the rest;
+#   2. for each tag created, the parent's release notice (.github/scripts/kskill-notify-release.sh, the
+#      `workflows.releasePlease.notify` topic and event) to the repositories of THIS fork's owner only, naming this
+#      fork as the library: their bump-lib / bump-lib-flutter jobs find the submodule by this fork's URL (a relative
+#      `../<library>.git` in their .gitmodules resolves to it).
+# Any other fork (a service's, a template's): nothing. Never in a repository that is not a fork.
+# Tokens, all from the broker: this repository's App token (the tag push); the parent's, read-only (its tags); this owner's
+# (POST /tokens {own: true}: the policy's ownOwner, or acrossOwners) for the notices.
+# Needs: the fork checked out with its full history at the workspace root, `id-token: write`.
+name: Kheona Skill · Fork release
+description: In a library fork, mirror the parent's release tags and notify this organisation's repositories.
+
+inputs:
+  broker-url:
+    description: vars.KSKILL_TOKEN_BROKER_URL.
+    required: true
+  github-token:
+    description: github.token, to read this repository's parent.
+    required: true
+  base:
+    description: This fork's default branch.
+    required: true
+
+outputs:
+  created:
+    description: The tags created here, space separated.
+    value: ${{ steps.release.outputs.created }}
+
+runs:
+  using: composite
+  steps:
+    - name: Mirror the release tags and notify
+      id: release
+      shell: bash
+      env:
+        KSKILL_TOKEN_BROKER_URL: ${{ inputs.broker-url }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        BASE: ${{ inputs.base }}
+      run: |
+        set -euo pipefail
+        scripts="$GITHUB_ACTION_PATH/../../scripts"
+        fork=$(gh api "repos/$GITHUB_REPOSITORY" --jq '"\(.fork) \(.parent.full_name // "")"')
+        read -r is_fork parent <<<"$fork"
+        [ "$is_fork" = true ] && [ -n "$parent" ] || { echo "Not a fork: no fork release."; exit 0; }
+        role=$(jq -r '.role // "project"' .kheona.json 2>/dev/null || echo project)
+        if [ "$role" != library ]; then echo "A $role fork: its releases are a person's (no tag mirrored, no notice)."; exit 0; fi
+
+        mint() { # [repository] [permissions] -> the token
+          local out; out=$(mktemp "$RUNNER_TEMP/kskill-token.XXXXXX")
+          GITHUB_OUTPUT=$out KSKILL_TOKEN_REPOSITORY="${1:-}" KSKILL_TOKEN_PERMISSIONS="${2:-}" bash "$scripts/kskill-token.sh" > /dev/null ||
+            { rm -f "$out"; return 1; }
+          sed -n 's/^token=//p' "$out"; rm -f "$out"
+        }
+        app=$(mint); upstream_token=$(mint "$parent" '{"contents": "read"}')
+        # Each token for its own URL, in this process's git configuration only.
+        export GIT_CONFIG_COUNT=2
+        export GIT_CONFIG_KEY_0="url.https://x-access-token:${app}@github.com/${GITHUB_REPOSITORY}.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/${GITHUB_REPOSITORY}"
+        export GIT_CONFIG_KEY_1="url.https://x-access-token:${upstream_token}@github.com/${parent}.insteadOf" GIT_CONFIG_VALUE_1="https://github.com/${parent}"
+        git remote remove kskill-parent 2>/dev/null || true
+        git remote add kskill-parent "https://github.com/${parent}.git"
+        rc=0
+        out=$(mktemp "$RUNNER_TEMP/kskill-fork.XXXXXX")
+        GITHUB_OUTPUT=$out UPSTREAM=kskill-parent bash "$scripts/kskill-fork-tags.sh" || rc=$?
+        git remote remove kskill-parent
+        created=$(sed -n 's/^created=//p' "$out"); rm -f "$out"
+        echo "created=$created" >> "$GITHUB_OUTPUT"
+
+        topic=$(jq -r '.workflows.releasePlease.notify.topic // empty' .kheona.json)
+        event=$(jq -r '.workflows.releasePlease.notify.event // empty' .kheona.json)
+        if [ -n "$created" ] && [ -n "$topic" ] && [ -n "$event" ]; then
+          dir=$(mktemp -d "$RUNNER_TEMP/kskill-own.XXXXXX")
+          node "$scripts/kskill-app-tokens.mjs" "$dir" --own
+          PATH="$dir/bin:$PATH" KSKILL_APP_TOKENS="$dir/tokens.json" LIBRARY="$GITHUB_REPOSITORY" TAGS="$created" TOPIC="$topic" EVENT="$event" \
+            bash "$scripts/kskill-notify-release.sh" || rc=1
+          rm -rf "$dir"
+        elif [ -n "$created" ]; then
+          echo "No workflows.releasePlease.notify: $created announced to nobody." | tee -a "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$rc"

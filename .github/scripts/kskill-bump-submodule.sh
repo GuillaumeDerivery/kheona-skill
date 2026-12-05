@@ -4,7 +4,8 @@
 # Moves the submodule that holds a library (a Flutter or Dart SDK consumed as a `path:` dependency) to the commit of one
 # of its release tags. Run by the inbox's bump-lib-flutter job (kskill-inbox.yml) on the library's release notice, from
 # the repository root, after the checkout.
-#   - The submodule is the one whose URL (.gitmodules, SSH or HTTPS) names LIB_REPO, wherever it is checked out.
+#   - The submodule is the one whose URL (.gitmodules: SSH, HTTPS, or relative such as ../sdk.git, resolved against
+#     GITHUB_REPOSITORY) names LIB_REPO, wherever it is checked out.
 #   - TAG is a release tag: vX.Y.Z, or <component>-vX.Y.Z (a multi-package library releases one component per tag;
 #     the submodule holds the whole repository, so it moves to that tag's commit whichever component it is).
 #   - Every submodule is cloned over HTTPS with SUBMODULE_TOKEN (the broker's shared read-only token), given to git
@@ -22,17 +23,10 @@ summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 [[ "$TAG" =~ ^([A-Za-z0-9._-]+-)?v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected release tag [$TAG]: vX.Y.Z or <component>-vX.Y.Z." >&2; exit 1; }
 [ -f .gitmodules ] || { echo "::error::No .gitmodules: this job moves the submodule of $LIB_REPO." >&2; exit 1; }
 
-# 1. The submodule of LIB_REPO, by its URL.
-want=$(tr '[:upper:]' '[:lower:]' <<<"$LIB_REPO")
-path=""
-while read -r key url; do
-  repo=$(sed -E 's#^(git@github\.com:|ssh://git@github\.com/|https://github\.com/)##; s#\.git$##; s#/$##' <<<"$url" | tr '[:upper:]' '[:lower:]')
-  if [ "$repo" = "$want" ]; then
-    name=${key#submodule.}; name=${name%.url}
-    path=$(git config --file .gitmodules --get "submodule.$name.path"); break
-  fi
-done < <(git config --file .gitmodules --get-regexp '^submodule\..*\.url$')
-[ -n "$path" ] || { echo "::error::No submodule of $LIB_REPO in .gitmodules: nothing to move." >&2; exit 1; }
+# 1. The submodule of LIB_REPO, by its URL: SSH, HTTPS or relative to this repository (kskill-gitmodules.sh).
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+path=$(bash "$here/kskill-gitmodules.sh" path-of "$LIB_REPO") ||
+  { echo "::error::No submodule of $LIB_REPO in .gitmodules (relative URLs resolved against ${GITHUB_REPOSITORY:-origin}): nothing to move." >&2; exit 1; }
 
 # 2. Every submodule, over HTTPS with the token (KSKILL_GIT_BASE: a test's local stand-in for GitHub).
 base=${KSKILL_GIT_BASE:-https://x-access-token:${SUBMODULE_TOKEN:?SUBMODULE_TOKEN is not set}@github.com/}
@@ -41,6 +35,8 @@ export GIT_CONFIG_KEY_0="url.${base}.insteadOf" GIT_CONFIG_VALUE_0="git@github.c
 export GIT_CONFIG_KEY_1="url.${base}.insteadOf" GIT_CONFIG_VALUE_1="https://github.com/"
 if [[ "$base" == file://* ]]; then export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_2=protocol.file.allow GIT_CONFIG_VALUE_2=always; fi
 git submodule sync --recursive > /dev/null
+git submodule init > /dev/null
+bash "$here/kskill-gitmodules.sh" pin
 git submodule update --init --recursive
 git -C "$path" fetch --quiet --tags origin
 

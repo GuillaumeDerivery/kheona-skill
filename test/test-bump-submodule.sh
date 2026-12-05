@@ -26,11 +26,11 @@ app() {
   rm -rf "$T/app"; mkdir -p "$T/app"; git -C "$T/app" init -q
   $G -C "$T/app" submodule add -q "$T/gh/org/sdk.git" packages/sdk 2>/dev/null
   git -C "$T/app/packages/sdk" checkout -q "$c1"
-  git -C "$T/app" config --file .gitmodules submodule.packages/sdk.url git@github.com:org/sdk.git
+  git -C "$T/app" config --file .gitmodules submodule.packages/sdk.url "${URL:-git@github.com:org/sdk.git}"
   git -C "$T/app" add -A; git -C "$T/app" commit -qm app
   rm -rf "$T/app/packages/sdk" "$T/app/.git/modules"; git -C "$T/app" config --remove-section submodule.packages/sdk 2>/dev/null || true
 }
-run() { : > "$T/out"; (cd "$T/app" && env LIB_REPO="${LIB:-org/sdk}" TAG="$1" SUBMODULE_TOKEN=ghs_secret0123 KSKILL_GIT_BASE="file://$T/gh/" \
+run() { : > "$T/out"; (cd "$T/app" && env GITHUB_REPOSITORY="${SELF:-org/app}" LIB_REPO="${LIB:-org/sdk}" TAG="$1" SUBMODULE_TOKEN=ghs_secret0123 KSKILL_GIT_BASE="file://$T/gh/" \
   GITHUB_OUTPUT="$T/out" GITHUB_STEP_SUMMARY=/dev/null bash "$S" 2>&1); }
 
 app; out=$(run client-v1.1.0); rc=$?
@@ -57,6 +57,22 @@ app; out=$(run 'client-v1.1'); check "a tag that is not a release: refused" "$?:
 app; out=$(run client-v9.9.9); check "a tag the library lacks: refused"     "$?:$out" '^1:.*no tag client-v9\.9\.9'
 app; out=$(LIB=org/other run client-v1.1.0); check "no submodule of that repository: refused" "$?:$out" '^1:.*No submodule of org/other'
 
+# A relative URL (../sdk.git), resolved against the repository's own owner/name: the same .gitmodules reaches the
+# library of whichever organisation holds the repository. "orgb" holds a fork whose client-v1.1.0 is its own commit.
+mkdir -p "$T/gh/orgb"; git clone -q --bare "$T/gh/org/sdk.git" "$T/gh/orgb/sdk.git" 2>/dev/null
+git clone -q "$T/gh/orgb/sdk.git" "$T/libb" 2>/dev/null
+cb=$(cd "$T/libb" && git checkout -q main && echo b >> f && git add f && git commit -qm b && git rev-parse HEAD)
+(cd "$T/libb" && git tag -f client-v1.1.0 >/dev/null && git push -q origin main && git push -q -f origin client-v1.1.0)
+URL=../sdk.git app; LIB=org/sdk run client-v1.1.0 > /dev/null
+check "relative ../sdk.git in org/app: org/sdk, found and moved" "$(grep '^path=' "$T/out"):$(git -C "$T/app/packages/sdk" rev-parse HEAD)" "^path=packages/sdk:$c2$"
+check "... .gitmodules keeps the relative URL"       "$(git -C "$T/app" config --file .gitmodules submodule.packages/sdk.url)" '^\.\./sdk\.git$'
+URL=../sdk app; out=$(SELF=orgb/app LIB=orgb/sdk run client-v1.1.0); rc=$?
+check "relative ../sdk in orgb/app: its own organisation's fork" "$rc:$(git -C "$T/app/packages/sdk" rev-parse HEAD)" "^0:$cb$"
+URL=../sdk.git app; out=$(SELF=orgb/app LIB=org/sdk run client-v1.1.0)
+check "... and never the parent's: no submodule of org/sdk there" "$?:$out" '^1:.*No submodule of org/sdk'
+URL=../../org/sdk.git app; LIB=org/sdk SELF=orgb/app run client-v1.1.0 > /dev/null
+check "relative ../../org/sdk.git: that owner's repository" "$(git -C "$T/app/packages/sdk" rev-parse HEAD)" "^$c2$"
+
 # Wiring: the inbox's Flutter bump job runs it and the CI's checks; release-please notifies with every released tag.
 W=$HERE/.github/workflows
 job=$(awk '/^  bump-lib-flutter:$/ { f = 1; print; next } f && /^  [a-z-]+:$/ { exit } f' "$W/kskill-inbox.yml")
@@ -69,7 +85,8 @@ check "... analyze and test before the PR"           "$job" 'flutter analyze.*fl
 check "the Node bump job skips a Flutter repository" "$(awk '/^  bump-lib:$/ { f = 1; next } f && /^  [a-z-]+:$/ { exit } f' "$W/kskill-inbox.yml" | grep -c "needs.bump-lib-plan.outputs.stack != 'flutter'")" '^1$'
 rp=$(cat "$W/kskill-release-please.yml")
 check "release-please: every released tag, a component's included" "$rp" "paths_released"
-check "... the notice names the released repository" "$rp" 'client_payload\[repository\]=\$GITHUB_REPOSITORY'
+check "... the notice names the released repository" "$rp" 'LIBRARY="\$GITHUB_REPOSITORY" bash "\$KSKILL_HOME/\.github/scripts/kskill-notify-release\.sh"'
+check "... the script sends it as the payload"       "$(cat "$HERE/.github/scripts/kskill-notify-release.sh")" 'client_payload\[repository\]=\$LIBRARY'
 
 echo "$pass passed, $failed failed"
 [ "$failed" -eq 0 ]

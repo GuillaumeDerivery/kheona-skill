@@ -23,7 +23,8 @@
 #        the App, touching no `prod` path, reviewed "OK to merge" at that commit, where the default branch deploys
 #        nothing to production (a library, or the deploy workflows alone: staging at most);
 #      - in a fork, its upstream sync (chore/sync-upstream), on the same reviewed rules, with a MERGE COMMIT, unless it
-#        changes the fork's .kheona.json;
+#        changes the fork's .kheona.json; in a LIBRARY fork (`role` "library", inherited from the parent), which nobody
+#        writes in, on green CI alone (opened by the App, still a merge commit, still stopped by a blocking verdict);
 #      - in a library, release-please's PR (release-please--, labelled `autorelease: pending`, opened by the App),
 #        where `workflows.releasePlease.merge` is "gate" and its gate this workflow, outside the bootstrap phase.
 #      Never: a major, a draft, a commit CI did not pass, a PR whose verdict at its head is blocking or needs-person
@@ -509,6 +510,16 @@ jobs:
           fi
 
           labelled() { jq -r --arg l "$1" '[.labels[].name] | index($l) != null' <<<"$pr"; }
+          # A library fork is write-free: its sync PR carries only the parent's reviewed commits, and nothing deploys
+          # from it. It merges on green CI alone (a merge commit), opened by the App; a blocking or needs-person verdict
+          # at its head still stops it (above). Any other fork's sync: the reviewed rules below, unchanged.
+          if [ "$FORK" = true ] && [ "$branch" = chore/sync-upstream ] && [ "$ROLE" = library ]; then
+            [ "$author" = "app/${KSKILL_BOT%\[bot\]}" ] || skip "opened by $author, not the App: left for a person."
+            method=--merge
+            echo "PR #$NUMBER eligible: a library fork's upstream sync, CI green at $head." | tee -a "$GITHUB_STEP_SUMMARY"
+            { echo "number=$NUMBER"; echo "sha=$head"; echo "method=$method"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           case "$branch" in
             renovate/* | chore/bump-lib)
               [ "$(labelled automerge)" = true ] || skip "not labelled automerge (author $author)."

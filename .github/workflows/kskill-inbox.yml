@@ -185,10 +185,14 @@ jobs:
           APP_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           git config --global url."https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}".insteadOf "https://github.com/${GITHUB_REPOSITORY}"
-          lib="$(git config --file .gitmodules --get submodule.submodules/lib.url | sed -E 's#^(git@github.com:|https://github.com/)##; s#\.git$##')"
+          # SSH, HTTPS or relative (../lib.git: this organisation's library, resolved against GITHUB_REPOSITORY).
+          lib="$(bash "$KSKILL_HOME/.github/scripts/kskill-gitmodules.sh" repo-of submodules/lib)" ||
+            { echo "::error::submodules/lib is not a GitHub repository (.gitmodules)."; exit 1; }
           git config --global url."https://x-access-token:${TOKEN}@github.com/${lib}".insteadOf "git@github.com:${lib}"
           git config --global --add url."https://x-access-token:${TOKEN}@github.com/${lib}".insteadOf "https://github.com/${lib}"
           git submodule sync --recursive
+          git submodule init
+          bash "$KSKILL_HOME/.github/scripts/kskill-gitmodules.sh" pin
           git submodule update --init --recursive
 
       - name: Pick the release
@@ -196,12 +200,20 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.shared.outputs.token }}
           DISPATCHED_TAG: ${{ github.event.client_payload.tag }}
+          DISPATCHED_REPO: ${{ github.event.client_payload.repository }}
         run: |
-          url="$(git config --file .gitmodules --get submodule.submodules/lib.url)"
-          repo="$(printf '%s' "$url" | sed -E 's#^(git@github.com:|https://github.com/)##; s#\.git$##')"
+          repo="$(bash "$KSKILL_HOME/.github/scripts/kskill-gitmodules.sh" repo-of submodules/lib)"
+          # A notice names the library it comes from: this organisation's (its fork, or the parent under the same owner).
+          if [ -n "$DISPATCHED_REPO" ] && [ "$(tr '[:upper:]' '[:lower:]' <<<"$DISPATCHED_REPO")" != "$(tr '[:upper:]' '[:lower:]' <<<"$repo")" ]; then
+            echo "::error::The notice is from $DISPATCHED_REPO, but submodules/lib is $repo: not bumped."; exit 1
+          fi
           tag="$DISPATCHED_TAG"
           if [ -z "$tag" ]; then
             tag="$(gh release list --repo "$repo" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')"
+          fi
+          # A library fork has its parent's tags and no GitHub release: its highest lib-vX.Y.Z tag.
+          if [ -z "$tag" ]; then
+            tag="$(git -C submodules/lib ls-remote --tags --refs origin 'lib-v*' | sed 's#.*refs/tags/##' | grep -E '^lib-v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
           fi
           if ! printf '%s' "$tag" | grep -Eq '^lib-v[0-9]+\.[0-9]+\.[0-9]+$'; then echo "::error::Unexpected release tag [$tag]"; exit 1; fi
           git -C submodules/lib fetch --quiet --tags origin
@@ -366,8 +378,10 @@ jobs:
   # A Flutter app consumes its owner's private SDK as a git submodule and a `path:` dependency (pubspec `git:` on a
   # private repository is not supported: `pub get` gets no credentials). On the library's release notice
   # (`repository_dispatch` lib-released, payload `tag` and `repository`; kskill-release-please.yml's `notify`) or a
-  # dispatch, the submodule whose URL names that repository (payload `repository`, else the variable KSKILL_LIB_REPO)
-  # moves to the commit of the tag (payload `tag`, else the library's latest release): vX.Y.Z or <component>-vX.Y.Z,
+  # dispatch, the submodule whose URL names that repository (payload `repository`, else the variable KSKILL_LIB_REPO;
+  # a relative URL such as ../sdk.git is resolved against this repository, so it is this organisation's fork)
+  # moves to the commit of the tag (payload `tag`, else the library's latest release, else its highest vX.Y.Z tag, as
+  # in a library fork, which has no releases): vX.Y.Z or <component>-vX.Y.Z,
   # whichever component, since the submodule holds the whole repository (.github/scripts/kskill-bump-submodule.sh).
   # Then `flutter pub get` (pubspec.lock may follow the SDK's dependencies), analyze and test, in the root app and in
   # each workflows.ci.packages package; the PR `fix(deps): bump <name> to <tag>` (branch chore/bump-lib) is pushed with
@@ -438,6 +452,11 @@ jobs:
           if [ -z "$tag" ]; then
             tag="$(gh release list --repo "$repo" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName')"
           fi
+          # A library fork has its parent's tags and no GitHub release: its highest vX.Y.Z tag.
+          if [ -z "$tag" ]; then
+            tag="$(gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          fi
+          [ -n "$tag" ] || { echo "::error::$repo has no release and no vX.Y.Z tag: dispatch with a notice naming the tag."; exit 1; }
           { echo "repo=$repo"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
 
       - name: Move the submodule
@@ -550,7 +569,10 @@ jobs:
   #     remedy dispatches this job).
   # The fast-forward is the only push to the fork's default branch. `Kheona Skill · PR` merges a sync PR with a merge
   # commit once CI and Claude's review (OK to merge) passed it, where the fork's default branch deploys nothing to
-  # production; otherwise a person merges it, because a fork's merge can deploy. Production stays a version tag a
+  # production; otherwise a person merges it, because a fork's merge can deploy. In a LIBRARY fork (role "library"),
+  # which nobody writes in, the sync PR merges on green CI alone. Either landing is a push, whose
+  # Kheona Skill · Sync upstream run mirrors the parent's release tags and notifies the fork's organisation
+  # (.github/actions/kskill-fork-release); a library fork already in sync does it here. Production stays a version tag a
   # person publishes (K2.8): neither path releases.
   # Secrets KSKILL_TOKEN_BROKER_URL (the automation App). Parent: dispatches to the forks, under any
   # owner (a token per owner, .github/scripts/kskill-app-tokens.mjs; missing: warns, notifies none), found in each
@@ -685,6 +707,16 @@ jobs:
         run: |
           git push origin "refs/remotes/upstream/$PARENT_BRANCH:refs/heads/$BASE"
           echo "$BASE fast-forwarded to $PARENT ($BEHIND new commit(s))." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Nothing to sync, so no push will run the fork side of Kheona Skill · Sync upstream: the parent's release notice
+      # (sent after its tag exists) is handled here. In a library fork only; elsewhere the action does nothing.
+      - name: Mirror the release tags (a library fork already in sync)
+        if: steps.merge.outputs.status == 'current'
+        uses: $/.github/actions/kskill-fork-release
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
+          github-token: ${{ github.token }}
+          base: ${{ github.event.repository.default_branch }}
 
       - name: Open or update the PR
         if: steps.merge.outputs.status == 'merged'

@@ -179,6 +179,13 @@ states. Which jobs a repository needs: `scripts/kskill-repo-check.sh --json`, ke
   fast-forwarded to it (a fork commits nothing of its own: its deploy settings are its `KSKILL_CD` variable, since
   every fork of a network can read the others' commits); this repository's releases reaching every repository through
   one Renovate PR. A link that cannot apply says why in `CLAUDE.md`.
+  **A private library across organisations** ([docs/library-forks.md](docs/library-forks.md)): each organisation holds
+  its own fork of the library, and its repositories name it with a relative submodule URL (`url = ../lib.git`,
+  resolved against the repository's own `owner/name`), so one `.gitmodules` serves every organisation and a service
+  fork reaches its own organisation's library fork. Updates go in two steps. First, the parent's push and release
+  notify its forks; a library fork's sync merges on green CI alone. Second, the library fork mirrors the parent's
+  release tags now on its branch and sends the same release notice to its own owner's repositories, never across
+  owners. A library fork is write-free apart from that sync and those tags.
 
 ## K2: CI/CD is a gate, least-privilege, pinned, and released deliberately
 

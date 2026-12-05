@@ -46,7 +46,7 @@ put otherorg/repos_otherorg_elsewhere.json '{"parent":{"full_name":"someone/else
 put otherorg/repos_otherorg_old.json '{"parent":{"full_name":"parentorg/tpl"}}'
 printf '{"parentorg":"t1","otherorg":"t2","thirdorg":"t3"}' > "$T/tokens.json"
 
-run() { (cd "$T" && PATH="$T/bin:$PATH" FAKE="$FAKE" HAS_APP=true SHA=abc GITHUB_REPOSITORY=parentorg/tpl GITHUB_STEP_SUMMARY=/dev/null \
+run() { (cd "$T" && KSKILL_HOME="$HERE" PATH="$T/bin:$PATH" FAKE="$FAKE" HAS_APP=true SHA=abc GITHUB_REPOSITORY=parentorg/tpl GITHUB_STEP_SUMMARY=/dev/null \
   KSKILL_APP_TOKENS="$T/tokens.json" bash -e notify.sh 2>&1); }
 out=$(run); sent=$(sort "$FAKE/dispatched" 2>/dev/null)
 check "a private fork under another owner is notified"   "$sent" '^otherorg/tpl$'
