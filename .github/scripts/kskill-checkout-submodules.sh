@@ -1,8 +1,10 @@
 # This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
 # not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # shellcheck shell=bash
-# Clones the repository's submodules (a private lib behind an SSH or HTTPS GitHub URL) over HTTPS with a read-only
-# token of the automation App (the workflow mints it for the library repository).
+# Clones the repository's submodules (a private lib behind an SSH, HTTPS or relative GitHub URL) over HTTPS with a
+# read-only token of the automation App (the workflow mints it for the library repository). A relative URL (`../lib.git`)
+# is resolved against this repository's owner/name, GITHUB_REPOSITORY (kskill-gitmodules.sh pin): each organisation's
+# copy of the same .gitmodules reaches its own fork of the library.
 # The token is given to git through GIT_CONFIG_* variables of this process only: it is never written to
 # .gitmodules, .git/config or any file, so no later `git add` can publish it, and the submodules keep their
 # committed URLs. Never prints the token.
@@ -25,5 +27,7 @@ export GIT_CONFIG_VALUE_1="https://github.com/"
 export GIT_CONFIG_GLOBAL=/dev/null
 
 git submodule sync --recursive
+git submodule init
+bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/kskill-gitmodules.sh" pin
 git submodule update --init --recursive
 git submodule status --recursive

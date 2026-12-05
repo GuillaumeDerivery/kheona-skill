@@ -65,6 +65,8 @@ stack=""
 [ -f package.json ] && stack=node
 { [ -f Pipfile ] || [ -f pyproject.toml ]; } && stack=python
 [ -f pubspec.yaml ] && stack=flutter
+# No project at the root, only packages (.kheona.json workflows.ci.packages): kskill-ci-packages.yml.
+[ -z "$stack" ] && [ -n "$(cfg '.workflows.ci.packages[0]')" ] && stack=packages
 
 # 1. The callers, the settings' Renovate preset.
 callers=$(node "$SKILL/scripts/kskill-callers.mjs" check --repo "$REPO" --json) || true
@@ -88,11 +90,15 @@ if [ "$stack" = flutter ] && [ "${KSKILL_FORK:-false}" != true ] && [ -f renovat
   fi
 fi
 
+# Whether .gitmodules holds the library, KSKILL_LIB_REPO, or its fork under this repository's owner.
+uses_lib() { [ -n "${KSKILL_LIB_REPO:-}" ] && bash "$SKILL/.github/scripts/kskill-gitmodules.sh" uses-lib "$KSKILL_LIB_REPO" 2>/dev/null; }
+
 # 2. The inbox jobs this repository needs.
 JOBS=()
 if [ -n "$stack" ]; then
   fork=${KSKILL_FORK:-false}
-  [ "$fork" != true ] && grep -qE "url *= *.*[/:]${KSKILL_LIB_REPO:-none/none}(\.git)?$" .gitmodules 2>/dev/null && JOBS+=(bump-lib)
+  # The library by any URL form, a relative one included, or this organisation's fork of it (kskill-gitmodules.sh).
+  [ "$fork" != true ] && uses_lib && JOBS+=(bump-lib)
   [ "$fork" = true ] && JOBS+=(sync-upstream)
   [ -n "${KSKILL_SENTRY_PROJECT:-}" ] && JOBS+=(sentry-triage)
   [ "$stack" = node ] && [ -n "$(cfg .workflows.mutation)" ] && JOBS+=(mutation)
@@ -177,7 +183,7 @@ if [ -z "$(cfg .workflows.ci.skip.envFiles)" ]; then
       env_bad .env.example "missing: a backend commits .env.example, every variable it reads, commented out but harmless local defaults (an empty variable overrides a default)"
     fi
   fi
-  if [ "$stack" = node ] && [ "$role" != library ] && { grep -qE "url *= *.*[/:]${KSKILL_LIB_REPO:-none/none}(\.git)?$" .gitmodules 2>/dev/null \
+  if [ "$stack" = node ] && [ "$role" != library ] && { uses_lib \
       || jq -e '((.dependencies // {}) + (.devDependencies // {})) | has($p)' --arg p "$(cfg .workflows.library.package)" package.json >/dev/null 2>&1; }; then
     for sc in start hotstart start-cli hotstart-cli; do
       cmd=$(jq -r --arg s "$sc" '(.scripts // {})[$s] // empty' package.json 2>/dev/null)

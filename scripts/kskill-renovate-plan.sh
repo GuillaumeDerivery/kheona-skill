@@ -57,10 +57,15 @@ regen_cmd="node --input-type=module -e '$(grep -v '^//' "$HERE/kskill-callers-re
 lib_token=$(token_of "${LIB%%/*}")
 lib_packages=$(raw "$lib_token" "$LIB" package.json |
   jq -c '[(.dependencies, .devDependencies, .peerDependencies, .optionalDependencies) // {} | keys[]] | unique')
+tmp_gitmodules=$(mktemp); trap 'rm -f "$tmp_gitmodules"' EXIT
 consumers='[]'
 for r in "${repos[@]}"; do
   t=$(token_of "${r%%/*}"); [ -n "$t" ] || continue
-  if raw "$t" "$r" .gitmodules 2>/dev/null | grep -qiE "url *= *.*[/:]$LIB(\.git)? *$"; then consumers=$(jq -c --arg r "$r" '. + [$r]' <<<"$consumers"); fi
+  # lib by any URL form, a relative one resolved against $r, or its fork under $r's owner (kskill-gitmodules.sh).
+  raw "$t" "$r" .gitmodules > "$tmp_gitmodules" 2>/dev/null || continue
+  if bash "$HERE/../.github/scripts/kskill-gitmodules.sh" --file "$tmp_gitmodules" --self "$r" uses-lib "$LIB"; then
+    consumers=$(jq -c --arg r "$r" '. + [$r]' <<<"$consumers")
+  fi
 done
 
 echo '## Renovate plan'

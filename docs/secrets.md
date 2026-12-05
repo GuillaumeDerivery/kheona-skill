@@ -58,6 +58,8 @@ Flutter delivery receives these through its caller, `kskill-deliver.yml`. Androi
 
 `KSKILL_APP_PRIVATE_KEY` is a Cloudflare Worker secret, not a repository secret: the GitHub App's key in PKCS#8. A job proves who it is with its OIDC identity and receives a short-lived token, so no repository ever holds the key. See [terraform/token-broker/README.md](../terraform/token-broker/README.md).
 
+Private submodules (a Node service's library, a Flutter app's SDK) are cloned with the broker's shared read-only token: list each under the policy's `shared.<owner>` and install the App on it with **contents: read**. No SSH key, no deploy key. A pubspec `git:` dependency on a private repository gets no credentials and is not supported: use a submodule and a `path:` dependency. Each organisation lists its own fork of the library under its `shared.<owner>`, and the library fork goes in `ownOwner`: [library-forks.md](library-forks.md), Broker settings.
+
 ## Variables
 
 Every value comes from the calling repository, set as an Actions variable on the repository itself (on GitHub Free, organization variables don't reach private repositories). Secrets are above; `.github/callers.json` lists what each workflow takes.
@@ -66,7 +68,7 @@ Every value comes from the calling repository, set as an Actions variable on the
 |---|---|---|
 | `KSKILL_TOKEN_BROKER_URL` | all | Required: your token broker's address |
 | `KSKILL_BOT` | PR, Claude, Renovate | Required, no default: the App's bot login, `example-app[bot]`. `scripts/kskill-repo-settings.sh` writes it from `KSKILL_BOT` in its environment |
-| `KSKILL_LIB_REPO` | a repository with a private library submodule | `owner/library` |
+| `KSKILL_LIB_REPO` | a repository with a private library submodule | `owner/library`, its own organisation's (a fork of the library under another owner) |
 | `KSKILL_AUTOMERGE` | PR | `false` stops merging automation PRs, a library's release PR excepted |
 | `KSKILL_DIST_REBUILD` | PR | `true` rebuilds a committed output on the PR's branch |
 | `KSKILL_CD_STAGING`, `KSKILL_CD_PROD` | Deploy, delivery | `false` turns that environment off (`PROD`: version tags) |

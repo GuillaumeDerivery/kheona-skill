@@ -13,6 +13,12 @@
 //   kskill-callers.mjs check [--repo DIR] [--self ...] [--json]  exit 1 when one is missing or edited
 //   kskill-callers.mjs stack [--repo DIR]                        stack=<s> and deploys=<true|false>, $GITHUB_OUTPUT
 //                                                                lines; exit 1 when the repository has no stack
+//   kskill-callers.mjs packages [--repo DIR]                     flutter=<json> and node=<json>, $GITHUB_OUTPUT lines:
+//                                                                the declared packages by the stack of their own folder
+//                                                                (the CI matrix); exit 1 on a package with neither
+// A repository with no project at its root but with `workflows.ci.packages` in .kheona.json has the stack "packages":
+// each package is verified on its own (kskill-ci-packages.yml, one job per package). Its stack is read from its own
+// folder: pubspec.yaml = flutter, package.json = node.
 // What a repository needs comes from what it is: its files (the stack) and .kheona.json (role, workflows.cd). The
 // shared workflows read the same, through `stack` (kskill-ci.yml, kskill-main.yml): a caller never names its stack.
 // With workflows.cd.target "custom", the callers marked `"custom": true` get a second job that runs the repository's own
@@ -34,7 +40,29 @@ export function stackOf() {
   if (has('pubspec.yaml')) return 'flutter';
   if (has('Pipfile') || has('pyproject.toml')) return 'python';
   if (has('package.json')) return 'node';
-  return CFG.role === 'infra' ? 'infra' : '';
+  if (CFG.role === 'infra') return 'infra';
+  // A malformed list still means "packages": the CI's plan (`packages`) then says what is wrong with it.
+  try { return packagesOf().length ? 'packages' : ''; } catch { return 'packages'; }
+}
+
+// .kheona.json `workflows.ci.packages`: "path" or {"path", "failUnder", "formatPaths", "checks"}, as objects. A
+// path is relative to the root, inside the repository. The stack is read from the files only when asked (`withStack`):
+// the stack job reads .kheona.json alone (a sparse checkout of the root's manifests).
+export function packagesOf({ withStack = false } = {}) {
+  const list = CFG.workflows?.ci?.packages ?? [];
+  if (!Array.isArray(list)) throw new Error('workflows.ci.packages must be an array');
+  return list.map((p) => {
+    const o = typeof p === 'string' ? { path: p } : p;
+    if (!o || typeof o !== 'object' || typeof o.path !== 'string') throw new Error(`workflows.ci.packages: ${JSON.stringify(p)} is neither a path nor {"path": ...}`);
+    const path = o.path.replace(/\/+$/, '');
+    if (!/^[\w.-]+(\/[\w.-]+)*$/.test(path) || path.split('/').some((s) => s === '..' || s === '.')) throw new Error(`workflows.ci.packages: '${o.path}' must be a relative path inside the repository`);
+    if (o.checks !== undefined && !(Array.isArray(o.checks) && o.checks.every((c) => typeof c === 'string'))) throw new Error(`workflows.ci.packages: ${path}'s checks must be an array of commands`);
+    if (o.formatPaths !== undefined && !(Array.isArray(o.formatPaths) && o.formatPaths.every((c) => typeof c === 'string'))) throw new Error(`workflows.ci.packages: ${path}'s formatPaths must be an array of folders`);
+    if (o.failUnder !== undefined && !(Number.isFinite(o.failUnder) && o.failUnder >= 0 && o.failUnder <= 100)) throw new Error(`workflows.ci.packages: ${path}'s failUnder must be a number from 0 to 100`);
+    const out = { path, failUnder: o.failUnder ?? '', formatPaths: o.formatPaths ?? ['lib', 'test'], checks: o.checks ?? [] };
+    if (withStack) out.stack = has(join(path, 'pubspec.yaml')) ? 'flutter' : has(join(path, 'package.json')) ? 'node' : '';
+    return out;
+  });
 }
 
 export function needed() {
@@ -47,6 +75,12 @@ export function needed() {
   if (stack === 'infra') return { stack, files: out };
   out.push('kskill-claude.yml', 'kskill-inbox.yml', 'kskill-release-please.yml');
   out.push('kskill-main.yml');
+  // Packages only: each is built and tested; nothing at the root ships from a version tag (a package releases through
+  // release-please, one component per path).
+  if (stack === 'packages') {
+    if (role === 'template' || role === 'library') out.push('kskill-sync-upstream.yml');
+    return { stack, files: out };
+  }
   // What ships from a version tag: an app's delivery, a service's deploy; a library releases only. A Flutter app with
   // `workflows.cd.staging` or `.prod` targets also deploys its web build as an image (webDeploys).
   if (role !== 'library' && stack === 'flutter') {
@@ -193,14 +227,22 @@ if (cmd === 'list') {
   if (argv.includes('--json')) console.log(JSON.stringify({ ok: !problems.length, stack, ships, problems }));
   else for (const p of problems) console.error(`${p.path}: ${p.message}`);
   process.exit(problems.length ? 1 : 0);
+} else if (cmd === 'packages') {
+  let pkgs;
+  try { pkgs = packagesOf({ withStack: true }); } catch (e) { console.error(`::error file=.kheona.json::${e.message}`); process.exit(1); }
+  const none = pkgs.filter((p) => !p.stack);
+  for (const p of none) console.error(`::error file=.kheona.json::workflows.ci.packages: ${p.path} has no pubspec.yaml (flutter) or package.json (node).`);
+  if (none.length) process.exit(1);
+  const of = (s) => JSON.stringify(pkgs.filter((p) => p.stack === s));
+  console.log(`flutter=${of('flutter')}\nnode=${of('node')}`);
 } else if (cmd === 'stack') {
   const stack = stackOf();
   if (!stack) {
-    console.error('::error::No stack: no pubspec.yaml, Pipfile, pyproject.toml or package.json at the root, and .kheona.json\'s role is not "infra".');
+    console.error('::error::No stack: no pubspec.yaml, Pipfile, pyproject.toml or package.json at the root, no .kheona.json workflows.ci.packages, and .kheona.json\'s role is not "infra".');
     process.exit(1);
   }
   console.log(`stack=${stack}\ndeploys=${deploys(stack)}`);
 } else {
-  console.error('usage: kskill-callers.mjs {list|write|check|stack} [--repo DIR]');
+  console.error('usage: kskill-callers.mjs {list|write|check|stack|packages} [--repo DIR]');
   process.exit(64);
 }

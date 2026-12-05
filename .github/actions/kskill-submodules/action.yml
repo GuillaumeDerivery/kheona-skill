@@ -1,0 +1,33 @@
+# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
+# not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# The private submodules of the checked-out repository, for a job that builds it (the Flutter gate, its iOS packages job,
+# the store lanes, the packages' jobs, the SDK refresh): the token broker's shared read-only token, then
+# .github/scripts/kskill-checkout-submodules.sh, the script the Node CI runs for its library submodule. Every submodule
+# is cloned over HTTPS with that token (SSH or HTTPS URL alike); the broker's policy lists each private one under
+# `shared.<owner>`, and the App is installed on it with contents: read. The token stays in the script's own process
+# environment: never in .gitmodules, .git/config or any file. No .gitmodules: nothing asked, nothing done.
+# The job needs `id-token: write` and the repository checked out at the workspace root.
+name: Kheona Skill · Check out the submodules
+description: Clone the private submodules with the broker's shared read-only token.
+
+inputs:
+  broker-url:
+    description: vars.KSKILL_TOKEN_BROKER_URL.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check out the submodules
+      shell: bash
+      env:
+        KSKILL_TOKEN_BROKER_URL: ${{ inputs.broker-url }}
+      run: |
+        set -euo pipefail
+        if [ ! -f .gitmodules ]; then echo "No .gitmodules: no submodule to clone."; exit 0; fi
+        out=$(mktemp "$RUNNER_TEMP/kskill-token.XXXXXX")
+        GITHUB_OUTPUT=$out KSKILL_TOKEN_SHARED=true KSKILL_TOKEN_PERMISSIONS='{"contents": "read"}' \
+          bash "$GITHUB_ACTION_PATH/../../scripts/kskill-token.sh" || { rm -f "$out"; exit 1; }
+        SUBMODULE_TOKEN=$(sed -n 's/^token=//p' "$out"); rm -f "$out"
+        export SUBMODULE_TOKEN
+        bash "$GITHUB_ACTION_PATH/../../scripts/kskill-checkout-submodules.sh"

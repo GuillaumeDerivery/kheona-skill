@@ -32,7 +32,12 @@
 #   iosPackages       boolean   default: true when ios/ exists. Runs the `iOS packages` job (above).
 #   packages          array     default: []. Local packages verified on their own (kskill-flutter-package.sh):
 #                               "packages/x" or {"path": "packages/x", "failUnder": 90}. failUnder is the
-#                               pure-Dart threshold, ignored on a Flutter package.
+#                               pure-Dart threshold, ignored on a Flutter package. A repository with no app at
+#                               its root and only packages is the stack "packages": kskill-ci-packages.yml, one
+#                               job per package.
+# Private submodules (an SDK of this owner consumed as a `path:` dependency): cloned before `pub get` with the token
+# broker's shared read-only token (.github/actions/kskill-submodules, the Node CI's kskill-checkout-submodules.sh). A
+# pubspec `git:` dependency on a private repository is not supported: `pub get` gets no credentials.
 # .kheona.json `phase` (kskill-phase.sh): "bootstrap" passes an app with no test/ directory yet and reports the
 # packages' failUnder without failing on it; "established" (the default) requires both. A run on a version tag
 # (the delivery's gate) fails while the repository is in bootstrap.
@@ -218,6 +223,14 @@ jobs:
             exit 1
           fi
           echo "Flutter $have"
+
+      # Private submodules (a library or an SDK of this owner, a `path:` dependency): the broker's shared read-only
+      # token, as the Node CI clones its library (.github/actions/kskill-submodules).
+      - name: Check out the submodules
+        if: steps.reuse.outputs.reused != 'true'
+        uses: $/.github/actions/kskill-submodules
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
 
       # --enforce-lockfile: a bare `pub get` can resolve a transitive bump pubspec.lock does not pin.
       - name: Install dependencies
@@ -417,6 +430,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      id-token: write          # the private submodules' token (kskill-submodules)
     steps:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
@@ -453,6 +467,13 @@ jobs:
           flutter-version: ${{ steps.flutter.outputs.version }}
           channel: ${{ steps.flutter.outputs.channel }}
           cache: true
+
+      # Private submodules (a library or an SDK of this owner, a `path:` dependency): the broker's shared read-only
+      # token, as the Node CI clones its library (.github/actions/kskill-submodules).
+      - name: Check out the submodules
+        uses: $/.github/actions/kskill-submodules
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
 
       - name: Install dependencies
         run: flutter pub get --enforce-lockfile

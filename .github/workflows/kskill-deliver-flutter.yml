@@ -50,7 +50,9 @@
 #   sentry.project      string  -       Sentry project slug (required when sentry.enabled).
 #   sentry.appId        string  -       release prefix the app reports, `<appId>@<version>+<build>` (required when enabled).
 #   sentry.url          string  ""      Sentry base URL (e.g. https://de.sentry.io); "" = the CLI default.
-# Secrets: KSKILL_TOKEN_BROKER_URL (passed to the gate), ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+# Private submodules (an SDK of the owner as a `path:` dependency) are cloned in each lane before `pub get`, with the
+# token broker's shared read-only token (.github/actions/kskill-submodules).
+# Secrets: KSKILL_TOKEN_BROKER_URL (passed to the gate; the private submodules), ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
 # ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD, ANDROID_PLAY_STORE_JSON_KEY_BASE64, APPLE_DIST_CERTIFICATE_P12_BASE64,
 # APPLE_DIST_CERTIFICATE_PASSWORD (optional: unset = a .p12 exported without a password), APPLE_API_KEY_ID,
 # APPLE_API_ISSUER_ID, APPLE_API_KEY_BASE64, SENTRY_AUTH_TOKEN (optional: missing = a warning, symbols not uploaded).
@@ -259,6 +261,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+      id-token: write          # the private submodules' token (kskill-submodules)
     steps:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
@@ -371,6 +374,14 @@ jobs:
           org.gradle.vfs.watch=false
           PROPS
           cat ~/.gradle/gradle.properties
+
+      # Private submodules (a library or an SDK of this owner, a `path:` dependency): the broker's shared read-only
+      # token, as the Node CI clones its library (.github/actions/kskill-submodules).
+      - name: Check out the submodules
+        if: ${{ !inputs.dry_run }}
+        uses: $/.github/actions/kskill-submodules
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
 
       - name: Install dependencies
         if: ${{ !inputs.dry_run }}
@@ -490,6 +501,7 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+      id-token: write          # the private submodules' token (kskill-submodules)
     steps:
       - name: Reach this version's files
         uses: $/.github/actions/kskill-home
@@ -584,6 +596,14 @@ jobs:
         run: |
           gem install fastlane -N -v "$FASTLANE_VERSION"
           fastlane --version | tail -n 3
+
+      # Private submodules (a library or an SDK of this owner, a `path:` dependency): the broker's shared read-only
+      # token, as the Node CI clones its library (.github/actions/kskill-submodules).
+      - name: Check out the submodules
+        if: ${{ !inputs.dry_run }}
+        uses: $/.github/actions/kskill-submodules
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
 
       - name: Install dependencies
         if: ${{ !inputs.dry_run }}

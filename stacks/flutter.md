@@ -205,6 +205,39 @@ stores. The backend hosts are usually compiled in (`--dart-define`): each enviro
 (`buildArgs`) into its own `ecrRepository`. `prod: false` keeps the web out of production without touching the
 stores.
 
+**A private SDK of the same owner: a submodule and a `path:` dependency.** An app consumes its organisation's private
+Flutter or Dart library as a git submodule (`packages/sdk`, say) and `dependencies: sdk: {path: packages/sdk/...}`,
+the way a Node service consumes its private library. Every Flutter job clones the submodules before `pub get` (the
+gate, `iOS packages`, both store lanes, each package's job, the SDK refresh) with the token broker's shared read-only
+token (`.github/actions/kskill-submodules`, the Node CI's `kskill-checkout-submodules.sh`): the broker's policy lists
+the library under `shared.<owner>`, and the App is installed on it with **contents: read**. The web image needs no
+token: the deploy clones the submodules into the checkout, which is the build's context. A pubspec `git:` dependency
+on a private repository is **not supported**: `pub get` gets no credentials in CI (`Permission denied (publickey)`).
+- **Updates.** The library's `.kheona.json` sets `workflows.releasePlease.notify` (`{"topic": "<topic>", "event":
+  "lib-released"}`); each release notifies the repositories with that topic whose `.gitmodules` points at it, one
+  notice per released tag (a multi-package library's `<component>-vX.Y.Z` tags each). The app's inbox job
+  `bump-lib-flutter` moves the submodule to that tag's commit (`.github/scripts/kskill-bump-submodule.sh`; the
+  submodule holds the whole repository, so an app using one component simply moves with any release of it), runs
+  `flutter pub get`, analyze and test, and opens `fix(deps): bump <name> to <tag>`: `automerge` when they pass on the
+  same major, a draft otherwise. The app sets the variable `KSKILL_LIB_REPO` to the library (`owner/library`) for a
+  dispatch without a notice.
+- **Another organisation's app.** Each organisation holds its own fork of the SDK, and the app names it relatively:
+  `url = ../sdk.git` in `.gitmodules`, resolved against the app's own `owner/name`, so the same file reaches each
+  organisation's fork, a service fork's included. The fork mirrors the parent's release tags and notifies its own
+  organisation, and `bump-lib-flutter` moves the submodule to the fork's tag. See
+  [docs/library-forks.md](../docs/library-forks.md).
+
+**Packages only, no app at the root.** A repository of Flutter or Dart packages (`packages/flutter/client`, ...)
+with no `pubspec.yaml` at the root lists them in `.kheona.json`:
+`"workflows": {"ci": {"packages": [{"path": "packages/flutter/client"}, "packages/dart/core"]}}`. Its stack is then
+`packages` (`scripts/kskill-callers.mjs stack`): the callers are generated, and the gate
+(`.github/workflows/kskill-ci-packages.yml`) runs one job per package, from its own lockfile and Flutter pin: format
+check, `pub get --enforce-lockfile`, analyze, tests with coverage (a pure-Dart package's `failUnder` enforced), the
+package's own `checks`, the OSV scan of its lockfile. A package's stack is read from its own folder; a Node package
+(`package.json`) is accepted by the configuration and refused by the gate ("node packages: not supported yet").
+release-please releases each package as its own component (`release-please-config.json` with one entry per path and
+`include-component-in-tag: true`: tags `<component>-vX.Y.Z`; `scripts/kskill-setup.sh --apply` writes it).
+
 ## K3 — Code health
 
 ```bash

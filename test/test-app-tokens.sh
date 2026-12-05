@@ -17,7 +17,7 @@ const server = createServer((req, res) => {
     appendFileSync(log, `${req.method} ${req.url.split('?')[0]} ${body}\n`);
     const send = (status, o) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
     if (req.url.startsWith('/oidc')) return send(200, { value: 'oidc' });
-    if (req.url === '/broker/tokens') return send(403, { error: 'this repository may not work across owners' });
+    if (req.url === '/broker/tokens') return JSON.parse(body || '{}').own === true ? send(200, { tokens: { org: 'tok-own' } }) : send(403, { error: 'this repository may not work across owners' });
     if (req.url === '/broker/token') { const b = JSON.parse(body || '{}'); return send(200, { token: b.repository ? `tok-${b.repository}` : 'tok-self' }); }
     if (req.url.startsWith('/api/repos/')) { const p = readFileSync(parentFile, 'utf8').trim(); return send(200, p ? { parent: { full_name: p } } : {}); }
     send(404, {});
@@ -37,6 +37,9 @@ run() { : > "$T/log"; rm -rf "$T/d"
 out=$(run); rc=$?
 check "every owner: refused by the broker, exit 1" "$rc" '^1$'
 check "... saying why" "$out" 'HTTP 403 this repository may not work across owners'
+out=$(run --own); rc=$?
+check "--own: POST /tokens {own: true}" "$rc $(grep '^POST /broker' "$T/log")" '^0 POST /broker/tokens \{"own":true\}$'
+check "... one token, this owner's" "$(cat "$T/d/tokens.json")" '^\{"org":"tok-own"\}$'
 out=$(run --self); rc=$?
 check "--self, not a fork: exit 0" "$rc" '^0$'
 check "... asks /token only" "$(grep -c '/broker/tokens' "$T/log") $(grep -c '/broker/token ' "$T/log")" '^0 1$'

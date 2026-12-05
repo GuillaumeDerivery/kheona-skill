@@ -19,9 +19,14 @@ module "token_broker" {
     maxPermissions       = { contents = "write", pull_requests = "write", issues = "write", actions = "write", checks = "read", workflows = "write" }
     shared               = { owner = ["owner/library"] }
     acrossOwners         = ["owner/runner"]
+    ownOwner             = ["owner/library-fork"]
   }
 }
 ```
+
+`shared` is what a job of that owner may read with `shared: true` (contents: read only): its private submodules, a Node service's library or a Flutter app's SDK. The App must be installed on each. An organisation that holds its own fork of a library lists that fork here, under its own owner.
+
+`ownOwner` lists the repositories that may ask `POST /tokens {"own": true}`: one token for their own owner's installation, at most `contents: write`. A library fork uses it to send release notices to its own organisation's repositories (`docs/library-forks.md`). `acrossOwners` allows it too.
 
 Leave `hostname` empty unless the zone lets GitHub's runners through. Many zones show datacenter traffic a bot challenge: the request ends in a 403 the Worker never sees. The workers.dev address has no such rules.
 

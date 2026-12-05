@@ -60,7 +60,9 @@ updates never did: they reach declared dependencies only. `npm audit` is still n
 **A `file:` dependency into a private submodule** (`"@acme/lib": "file:./submodules/lib"`, the repository named by
 the `KSKILL_LIB_REPO` variable): Renovate clones the submodule with a read-only App token, so it updates npm there
 too, and leaves every package the library names to the inbox's bump-lib job. Dependabot could not: its npm job failed
-with `path_dependencies_not_reachable`.
+with `path_dependencies_not_reachable`. Name the library relatively (`url = ../lib.git` in `.gitmodules`): every
+reader resolves the URL against the repository's own `owner/name`, so each organisation's copy reaches its own fork of
+the library, which notifies it of each release ([docs/library-forks.md](../docs/library-forks.md)).
 
 **K1.5 — is the pinned Node still supported?**
 ```bash

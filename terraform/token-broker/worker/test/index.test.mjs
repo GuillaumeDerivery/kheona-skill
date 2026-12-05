@@ -14,7 +14,7 @@ const oidc = (over = {}, key = privateKey) => {
   const unsigned = `${b64({ alg: 'RS256', kid: 'k' })}.${b64({ ...claims, ...over })}`;
   return `${unsigned}.${createSign('RSA-SHA256').update(unsigned).sign(key, 'base64url')}`;
 };
-const policy = { workflowRepositories: ['owner/kheona-skill'], owners: ['owner'], maxPermissions: { contents: 'write', pull_requests: 'write' }, shared: { owner: ['owner/library'] }, acrossOwners: ['owner/runner'] };
+const policy = { workflowRepositories: ['owner/kheona-skill'], owners: ['owner'], maxPermissions: { contents: 'write', pull_requests: 'write' }, shared: { owner: ['owner/library'] }, acrossOwners: ['owner/runner'], ownOwner: ['owner/library-fork'] };
 const env = { POLICY: JSON.stringify(policy), KSKILL_APP_ID: '1', KSKILL_APP_PRIVATE_KEY: app.privateKey.export({ type: 'pkcs8', format: 'pem' }) };
 const calls = [];
 const fake = async (url, init = {}) => {
@@ -69,6 +69,17 @@ test('/tokens only from a listed repository', async () => {
   assert.equal((await ask('/tokens', oidc())).status, 403);
   const r = await ask('/tokens', oidc({ repository: 'owner/runner' }));
   assert.deepEqual(await r.json(), { tokens: { owner: 'minted' } });
+});
+test('/tokens {own: true}: one token, the asking owner, contents write at most, from a listed repository', async () => {
+  assert.equal((await ask('/tokens', oidc(), { own: true })).status, 403);
+  calls.length = 0;
+  const r = await ask('/tokens', oidc({ repository: 'owner/library-fork' }), { own: true });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { tokens: { owner: 'minted' } });
+  assert.ok(calls.some(([, u]) => String(u).endsWith('/repos/owner/library-fork/installation')));
+  assert.ok(!calls.some(([, u]) => String(u).includes('/app/installations?')), 'no other installation listed');
+  assert.deepEqual(JSON.parse(calls.at(-1)[2]), { permissions: { contents: 'write' } });
+  assert.equal((await ask('/tokens', oidc({ repository: 'owner/runner' }), { own: true })).status, 200);
 });
 test('a key that is not PKCS#8 fails closed and says nothing of it', async () => {
   const r = await handle(new Request('https://b/token', { method: 'POST', headers: { authorization: `Bearer ${oidc()}` } }), { ...env, KSKILL_APP_PRIVATE_KEY: '-----BEGIN RSA PRIVATE KEY-----' }, fake, now);
