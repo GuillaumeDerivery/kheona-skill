@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.13.2](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.13.1...v2.13.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **release:** mint the consumers' tokens only when there is a topic to notify ([#110](https://github.com/GuillaumeDerivery/kheona-skill/issues/110)) ([5e67453](https://github.com/GuillaumeDerivery/kheona-skill/commit/5e6745361c8b1b25b542d56c7caed22d6471f058))
+
 ## [2.13.1](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.13.0...v2.13.1) (2026-12-05)
 
 
