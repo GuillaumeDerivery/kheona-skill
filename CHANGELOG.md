@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.13.1](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.13.0...v2.13.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **release:** mint the per-owner tokens before notifying the forks ([#108](https://github.com/GuillaumeDerivery/kheona-skill/issues/108)) ([1dc3ba5](https://github.com/GuillaumeDerivery/kheona-skill/commit/1dc3ba5fbe1c4555de1d2ecbdd58f14c6a06966c))
+
 ## [2.13.0](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.12.4...v2.13.0) (2026-12-05)
 
 
