@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.13.0](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.12.4...v2.13.0) (2026-12-05)
+
+
+### Features
+
+* **ci:** per-package CI; private libraries as submodules, one fork per organisation ([#106](https://github.com/GuillaumeDerivery/kheona-skill/issues/106)) ([0a3d29b](https://github.com/GuillaumeDerivery/kheona-skill/commit/0a3d29bd18d4a01646b3d8922ba4feb0914bcde2))
+
 ## [2.12.4](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.12.3...v2.12.4) (2026-12-03)
 
 
