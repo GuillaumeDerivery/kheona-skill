@@ -23,7 +23,7 @@ module "token_broker" {
 }
 ```
 
-`shared` is what a job of that owner may read with `shared: true` (contents: read only): a private library submodule, and the private git repositories a Flutter or Dart package depends on (`.github/scripts/kskill-pub-git-auth.sh`). The App must be installed on each.
+`shared` is what a job of that owner may read with `shared: true` (contents: read only): its private submodules, a Node service's library or a Flutter app's SDK. The App must be installed on each.
 
 Leave `hostname` empty unless the zone lets GitHub's runners through. Many zones show datacenter traffic a bot challenge: the request ends in a 403 the Worker never sees. The workers.dev address has no such rules.
 

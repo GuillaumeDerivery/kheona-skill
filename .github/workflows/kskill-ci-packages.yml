@@ -7,7 +7,7 @@
 # pyproject.toml at the root, and .kheona.json `workflows.ci.packages` lists the packages (scripts/kskill-callers.mjs).
 # Each package's stack is read from its own folder: pubspec.yaml = flutter, package.json = node; neither fails the plan.
 #   - Flutter and pure-Dart packages: one job each (a matrix), from the package's own lockfile and Flutter pin
-#     (.fvmrc in the package, else the root's): its private git dependencies (kskill-pub-git-auth.sh), format check,
+#     (.fvmrc in the package, else the root's): the private submodules (kskill-submodules), format check,
 #     then kskill-flutter-package.sh (install with --enforce-lockfile, analyze, tests with coverage; the pure-Dart
 #     failUnder), its own checks, and the OSV scan of its lockfile (a warning, as in the Flutter CI).
 #   - Node packages: not supported yet. The plan accepts them; their job fails saying so, rather than half-work.
@@ -22,7 +22,7 @@
 #    "checks": ["dart run tool/x.dart"]}   commands run from the package folder after its tests, each must exit 0
 # `workflows.ci.checks` (the root's commands) has no root project to run in: refused, move them to a package.
 # .kheona.json `phase`: as the Flutter CI ("bootstrap" reports failUnder and accepts a package with no test/).
-# Variable: KSKILL_TOKEN_BROKER_URL (the repository check; the private git dependencies).
+# Variable: KSKILL_TOKEN_BROKER_URL (the repository check; the private submodules).
 name: Kheona Skill · CI
 
 on:
@@ -133,7 +133,7 @@ jobs:
     if: needs.plan.outputs.run == 'true' && needs.plan.outputs.flutter != '[]' && needs.plan.outputs.flutter != ''
     permissions:
       contents: read
-      id-token: write          # the private git dependencies' token (kskill-pub-git-auth.sh)
+      id-token: write          # the private submodules' token (kskill-submodules)
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -178,10 +178,12 @@ jobs:
           fi
           echo "Flutter $have"
 
-      - name: Reach the private git dependencies
-        env:
-          KSKILL_TOKEN_BROKER_URL: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
-        run: bash "$KSKILL_HOME/.github/scripts/kskill-pub-git-auth.sh" setup "$PKG"
+      # Private submodules (a library or an SDK of this owner, a `path:` dependency): the broker's shared read-only
+      # token, as the Node CI clones its library (.github/actions/kskill-submodules).
+      - name: Check out the submodules
+        uses: $/.github/actions/kskill-submodules
+        with:
+          broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
 
       - name: Check formatting
         env:

@@ -31,7 +31,9 @@
 #   merge     string    "person"; "gate" in a library   above; "gate" and "daily" are refused outside a library
 #   gate      string    "kskill-pr.yml"  (gate, daily) workflow file whose `pull_request` run on the release PR must pass
 #   notify    object    none             { "topic": "<topic>", "event": "<event_type>" }: after a release, sends
-#                                        `repository_dispatch` <event> (payload `tag`) to every non-fork repository
+#                                        `repository_dispatch` <event> (payload `tag` and `repository`, this one; one
+#                                        notice per released tag: a multi-package repository's <component>-vX.Y.Z
+#                                        tags each, release-please's `<path>--tag_name`) to every non-fork repository
 #                                        carrying <topic> (kheona-skill's scripts/kskill-repos.sh) whose .gitmodules
 #                                        points at this repository; one it cannot reach fails the run
 #   dispatch  string[]  []               workflow files of this repository run on main after a release
@@ -230,10 +232,14 @@ jobs:
       - name: Notify the repositories that use this one
         if: steps.release.outputs.releases_created == 'true' && steps.config.outputs.topic != ''
         env:
-          TAG: ${{ steps.release.outputs.tag_name }}
+          OUTPUTS: ${{ toJSON(steps.release.outputs) }}
           TOPIC: ${{ steps.config.outputs.topic }}
           EVENT: ${{ steps.config.outputs.event }}
         run: |
+          # Every tag this run released: the root's (`tag_name`), and in a multi-package repository each released
+          # path's (`<path>--tag_name`, a `<component>-vX.Y.Z` tag): one notice per tag, in release order.
+          tags="$(jq -r '[.tag_name // empty] + [((.paths_released // "[]") | fromjson)[] as $p | .[$p + "--tag_name"] // empty] | map(select(. != "")) | unique | .[]' <<<"$OUTPUTS")"
+          [ -n "$tags" ] || { echo "::warning::release-please reported a release but no tag: nobody notified."; exit 0; }
           # Every non-fork, non-archived repository the App is installed on with the topic: kskill-repos.sh, the one
           # definition the map uses too. Forks receive the change through their upstream sync.
           candidates="$(bash "$KSKILL_HOME/scripts/kskill-repos.sh" --topic "$TOPIC" --forks exclude --exclude "$GITHUB_REPOSITORY")"
@@ -244,13 +250,15 @@ jobs:
             if ! grep -qiE "url *= *.*[/:]${GITHUB_REPOSITORY}(\.git)? *$" <<<"$gitmodules"; then
               echo "::warning::$repo carries the topic $TOPIC but has no $GITHUB_REPOSITORY submodule: not notified."; continue
             fi
-            if gh api "repos/$repo/dispatches" -f "event_type=$EVENT" -f "client_payload[tag]=$TAG" --silent; then
-              echo "Notified $repo of $TAG ($EVENT)" >> "$GITHUB_STEP_SUMMARY"; notified=$((notified + 1))
-            else
-              echo "::error::Could not notify $repo"; failed=1
-            fi
+            for TAG in $tags; do
+              if gh api "repos/$repo/dispatches" -f "event_type=$EVENT" -f "client_payload[tag]=$TAG" -f "client_payload[repository]=$GITHUB_REPOSITORY" --silent; then
+                echo "Notified $repo of $TAG ($EVENT)" >> "$GITHUB_STEP_SUMMARY"; notified=$((notified + 1))
+              else
+                echo "::error::Could not notify $repo of $TAG"; failed=1
+              fi
+            done
           done
-          [ "$notified" -gt 0 ] || echo "::warning::No repository with the topic $TOPIC uses $GITHUB_REPOSITORY as a submodule: $TAG was announced to nobody."
+          [ "$notified" -gt 0 ] || echo "::warning::No repository with the topic $TOPIC uses $GITHUB_REPOSITORY as a submodule: $(tr '\n' ' ' <<<"$tags")was announced to nobody."
           exit $failed
 
       # After a release; and in a daily run that merged nothing (no release PR, or not yet green), so a change that

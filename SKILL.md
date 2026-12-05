@@ -174,10 +174,10 @@ states. Which jobs a repository needs: `scripts/kskill-repo-check.sh --json`, ke
   exempt from "latest": it is read off the installed Flutter SDK, and matching upstream is a bug.
 - **K1.6 Evolution is automated end to end.** Each link that applies exists and has run at least once: Renovate's PRs
   (K1.4); a library's release notifying the repositories that use it (`workflows.releasePlease.notify`), each opening
-  its own bump PR (the inbox's bump-lib job); a parent's push notifying its forks (`kskill-sync-upstream.yml`), each
+  its own bump PR (the inbox's bump-lib job; in a Flutter app, bump-lib-flutter moves the SDK submodule to the
+  released tag's commit, a multi-package library's `<component>-vX.Y.Z` included); a parent's push notifying its forks (`kskill-sync-upstream.yml`), each
   fast-forwarded to it (a fork commits nothing of its own: its deploy settings are its `KSKILL_CD` variable, since
-  every fork of a network can read the others' commits) and given the parent's tags it lacks once their commit is on
-  its default branch (never moving one: a tag that differs is reported; a release tag notifies the forks too); this repository's releases reaching every repository through
+  every fork of a network can read the others' commits); this repository's releases reaching every repository through
   one Renovate PR. A link that cannot apply says why in `CLAUDE.md`.
 
 ## K2: CI/CD is a gate, least-privilege, pinned, and released deliberately
@@ -224,8 +224,7 @@ current version, with nothing hand-edited: `node scripts/kskill-callers.mjs chec
   the squash merge of release-please's PR by a person with write access, staging passed on the commit before.
   A rollback is the same workflow started by hand on an earlier tag (the release's image digest, when the registry still
   holds it); an app fixes forward. A fork releases production from a release a person publishes (the parent's version,
-  on `main`): the sync has copied the parent's tag, whose push by the App deploys nothing, so the person publishes the
-  release on that tag and starts the deploy or delivery on it by hand. A fork never runs release-please. A library's release PR merges once its gate passed (`workflows.releasePlease.merge: "gate"`); its tag
+  on `main`). A library's release PR merges once its gate passed (`workflows.releasePlease.merge: "gate"`); its tag
   deploys nothing. There is no `prod` branch.
 
   *Why:* publishing on every merge spends the CI budget on releases (a macOS minute bills 10×, and the deploy budget

@@ -205,20 +205,22 @@ stores. The backend hosts are usually compiled in (`--dart-define`): each enviro
 (`buildArgs`) into its own `ecrRepository`. `prod: false` keeps the web out of production without touching the
 stores.
 
-**Private git dependencies.** A package fetched from a private repository of the same owner
-(`dependencies: x: git: {url: git@github.com:<owner>/<repo>.git, path: ..., ref: v1.2.3}`, or its https URL) needs no
-SSH key in CI: before every `pub get` (the gate, the `iOS packages` job, both store lanes, each package's job) the
-workflows ask the token broker for its shared read-only token and rewrite that owner's GitHub URLs to HTTPS with it,
-through git's `insteadOf`, for that job only (`.github/scripts/kskill-pub-git-auth.sh`; masked, never written to the
-tree or the checkout's git config). No git URL of the owner in any `pubspec.yaml` or `pubspec.lock`: nothing is asked.
-- The broker's policy lists each dependency under `shared.<owner>` (`terraform/token-broker`), and the App is
-  installed on it with **contents: read**. Missing: a warning, then `pub get` fails naming the package.
-- The web image: the deploy hands the build a git config with the same rewrite as the BuildKit secret
-  `kskill_gitconfig` (never a build argument, so no layer or history holds it), deleted after the build. The
-  `Dockerfile` mounts it where it runs pub:
-  `RUN --mount=type=secret,id=kskill_gitconfig,target=/root/.gitconfig flutter pub get --enforce-lockfile`.
-- A dependency pinned at a version tag of a fork needs the fork to carry the tag: the fork's upstream sync copies the
-  parent's tags (the inbox's sync-upstream job, `.github/scripts/kskill-mirror-tags.sh`).
+**A private SDK of the same owner: a submodule and a `path:` dependency.** An app consumes its organisation's private
+Flutter or Dart library as a git submodule (`packages/sdk`, say) and `dependencies: sdk: {path: packages/sdk/...}`,
+the way a Node service consumes its private library. Every Flutter job clones the submodules before `pub get` (the
+gate, `iOS packages`, both store lanes, each package's job, the SDK refresh) with the token broker's shared read-only
+token (`.github/actions/kskill-submodules`, the Node CI's `kskill-checkout-submodules.sh`): the broker's policy lists
+the library under `shared.<owner>`, and the App is installed on it with **contents: read**. The web image needs no
+token: the deploy clones the submodules into the checkout, which is the build's context. A pubspec `git:` dependency
+on a private repository is **not supported**: `pub get` gets no credentials in CI (`Permission denied (publickey)`).
+- **Updates.** The library's `.kheona.json` sets `workflows.releasePlease.notify` (`{"topic": "<topic>", "event":
+  "lib-released"}`); each release notifies the repositories with that topic whose `.gitmodules` points at it, one
+  notice per released tag (a multi-package library's `<component>-vX.Y.Z` tags each). The app's inbox job
+  `bump-lib-flutter` moves the submodule to that tag's commit (`.github/scripts/kskill-bump-submodule.sh`; the
+  submodule holds the whole repository, so an app using one component simply moves with any release of it), runs
+  `flutter pub get`, analyze and test, and opens `fix(deps): bump <name> to <tag>`: `automerge` when they pass on the
+  same major, a draft otherwise. The app sets the variable `KSKILL_LIB_REPO` to the library (`owner/library`) for a
+  dispatch without a notice.
 
 **Packages only, no app at the root.** A repository of Flutter or Dart packages (`packages/flutter/client`, ...)
 with no `pubspec.yaml` at the root lists them in `.kheona.json`:

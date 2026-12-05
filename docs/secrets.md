@@ -58,7 +58,7 @@ Flutter delivery receives these through its caller, `kskill-deliver.yml`. Androi
 
 `KSKILL_APP_PRIVATE_KEY` is a Cloudflare Worker secret, not a repository secret: the GitHub App's key in PKCS#8. A job proves who it is with its OIDC identity and receives a short-lived token, so no repository ever holds the key. See [terraform/token-broker/README.md](../terraform/token-broker/README.md).
 
-A Flutter or Dart package's private git dependency (a pubspec naming a git repository of the same owner) is fetched with the broker's shared read-only token: list that repository under the policy's `shared.<owner>`, and install the App on it with **contents: read**. Nothing else to set; no SSH key, no deploy key.
+Private submodules (a Node service's library, a Flutter app's SDK) are cloned with the broker's shared read-only token: list each under the policy's `shared.<owner>` and install the App on it with **contents: read**. No SSH key, no deploy key. A pubspec `git:` dependency on a private repository gets no credentials and is not supported: use a submodule and a `path:` dependency.
 
 ## Variables
 
