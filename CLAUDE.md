@@ -26,6 +26,8 @@ Every owner brings its own GitHub App and token broker; this repository never na
   command checks secrets by name only and never reads a value.
 - Third-party actions are pinned by SHA.
 - Issues and PRs: the first line says it all; anything more goes in a "Details" section.
+- Commits use the owner account's GitHub noreply address: the guard scans author and committer and rejects any other identity. Set it once per clone (`git config user.email <id>+<owner>@users.noreply.github.com`).
+- No PR stays open silently: a change reaches other machines only once it is on `main` (and, for callers, in a release). Check the clone's branch before committing; report an open PR and ask for its merge until it lands.
 
 ## KPIs
 
