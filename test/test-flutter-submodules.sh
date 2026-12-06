@@ -33,5 +33,9 @@ check "... no token passed to the build" "$(grep -ciE 'secret-files|build-secret
 # A pubspec git: dependency on a private repository is not supported: the docs say so.
 check "docs: pub git dependencies on private repositories unsupported" "$(grep -c 'not supported' "$HERE/stacks/flutter.md")" '^[1-9]'
 
+# The packages CI checks formatting after pub get: dart format reads the package's language version from it.
+fmt=$(awk '/- name: Check formatting/,/dart format --output=none/' "$HERE/.github/workflows/kskill-ci-packages.yml")
+check "packages: pub get before dart format" "$(grep -c 'pub get --enforce-lockfile' <<<"$fmt")" '^2$'
+
 echo "$pass passed, $failed failed"
 [ "$failed" -eq 0 ]
