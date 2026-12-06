@@ -185,11 +185,17 @@ jobs:
         with:
           broker-url: ${{ vars.KSKILL_TOKEN_BROKER_URL }}
 
+      # After `pub get`: dart format reads the package's language version from .dart_tool/package_config.json, and
+      # without it formats with the newest one's style, so a file the developer formatted reads as changed.
       - name: Check formatting
         env:
           FORMAT_PATHS: ${{ toJSON(matrix.package.formatPaths) }}
         working-directory: ${{ matrix.package.path }}
         run: |
+          if [ -f pubspec.lock ]; then
+            if grep -qE '^[[:space:]]+sdk:[[:space:]]*flutter[[:space:]]*$' pubspec.yaml; then flutter pub get --enforce-lockfile >/dev/null
+            else dart pub get --enforce-lockfile >/dev/null; fi
+          fi
           paths=()
           while IFS= read -r p; do [ ! -e "$p" ] || paths+=("$p"); done < <(jq -r '.[]' <<<"$FORMAT_PATHS")
           if [ ${#paths[@]} -eq 0 ]; then
