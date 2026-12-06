@@ -7,7 +7,10 @@
 # Every repository releases with release-please, from the Conventional Commits on main (`fix:` patch, `feat:` minor,
 # `!` or a BREAKING CHANGE footer major; `chore:`, `ci:`, `docs:`... release nothing, so dependency updates are
 # `fix(deps)`), with its own release-please-config.json and .release-please-manifest.json:
-#  1. On every push to main, release-please opens or updates its release PR (version, CHANGELOG: no code).
+#  1. On every push to main, release-please opens or updates its release PR (version, CHANGELOG: no code). In a
+#     repository with Dart or Flutter packages, a package that depends on another of them through `path:` gets the
+#     new version in its pubspec.lock too, in one more commit on the release branch (kskill-path-lockfiles.sh), so the
+#     PR's `pub get --enforce-lockfile` passes.
 #  2. Who merges it, `workflows.releasePlease.merge`:
 #     - "person" (the default, and the only value outside a library): a person reads the PR and merges it. Its body ends
 #       with "Check before you merge" (.github/scripts/kskill-release.sh notes: where it goes, what to look at).
@@ -142,6 +145,51 @@ jobs:
         id: release
         with:
           token: ${{ steps.app.outputs.token }}
+
+      # release-please bumps a package's pubspec.yaml `version:`; a package of this repository that depends on it through
+      # `path:` keeps the old version in its pubspec.lock, and its CI's `pub get --enforce-lockfile` fails (exit 65).
+      # Each open release PR's branch gets those `version:` lines rewritten (kskill-path-lockfiles.sh: text only, no SDK)
+      # in one commit pushed with the App token, so the PR's CI runs on it. release-please force-pushes its branch on
+      # every update, and this step runs after every run of it: a no-op when the lockfiles are already current. Before
+      # the merge decision, so a gate merge sees this commit. Only release-please's own branches of this repository.
+      - name: Refresh the release PR's path dependencies
+        if: hashFiles('**/pubspec.lock') != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PRS: ${{ steps.release.outputs.prs }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          # The action's output first, then the label (applied a moment after a PR is created).
+          numbers="$( { printf '%s' "${PRS:-}" | jq -r '.[]?.number // empty' 2>/dev/null || true
+            gh pr list --state open --label 'autorelease: pending' --json number --jq '.[].number'; } | sort -un)"
+          [ -n "$numbers" ] || { echo "No release PR open."; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # The next steps read the default branch's tree: back to it however this step ends.
+          back="$(git symbolic-ref -q --short HEAD || git rev-parse HEAD)"
+          trap 'git checkout -q -f "$back"' EXIT
+          for number in $numbers; do
+            read -r state cross head < <(gh pr view "$number" --json state,isCrossRepository,headRefName \
+              --jq '"\(.state) \(.isCrossRepository) \(.headRefName)"')
+            if [ "$state" != OPEN ] || [ "$cross" != false ]; then echo "PR #$number: $state, cross-repository $cross: skipped."; continue; fi
+            case "$head" in
+              release-please--*) ;;
+              *) echo "PR #$number: branch $head is not release-please's: skipped."; continue ;;
+            esac
+            [ "$head" != "$DEFAULT_BRANCH" ] || continue
+            git -c http.https://github.com/.extraheader= -c credential.helper= fetch -q "$url" "refs/heads/$head"
+            git checkout -q --detach FETCH_HEAD
+            changed="$(bash "$KSKILL_HOME/.github/scripts/kskill-path-lockfiles.sh")"
+            if [ -z "$changed" ]; then echo "PR #$number ($head): lockfiles current."; continue; fi
+            while IFS= read -r lock; do git add -- "$lock"; done <<<"$changed"
+            git commit -q -m "chore: refresh path dependencies in pubspec.lock" \
+              -m "The versions release-please set in this PR, for pub get --enforce-lockfile."
+            # Fast-forward only: this job's concurrency group keeps release-please from moving the branch meanwhile.
+            git -c http.https://github.com/.extraheader= -c credential.helper= push -q "$url" "HEAD:refs/heads/$head"
+            echo "Release PR #$number: path dependencies refreshed in $(tr '\n' ' ' <<<"$changed")" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Find the release PR
         id: pr
