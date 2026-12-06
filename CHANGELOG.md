@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.13.4](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.13.3...v2.13.4) (2026-12-06)
+
+
+### Bug Fixes
+
+* **packages:** check formatting after pub get ([#114](https://github.com/GuillaumeDerivery/kheona-skill/issues/114)) ([90b6a1b](https://github.com/GuillaumeDerivery/kheona-skill/commit/90b6a1b5b06d0dce345bdab0dbba9521fa080876))
+
 ## [2.13.3](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.13.2...v2.13.3) (2026-12-06)
 
 
