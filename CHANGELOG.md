@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.13.3](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.13.2...v2.13.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **submodules:** clone with no credential helper, so Xcode's package resolution no longer hangs ([#112](https://github.com/GuillaumeDerivery/kheona-skill/issues/112)) ([5c6090c](https://github.com/GuillaumeDerivery/kheona-skill/commit/5c6090c46c42f0f0a0993f9f96c1c64e64210f42))
+
 ## [2.13.2](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.13.1...v2.13.2) (2026-12-05)
 
 
