@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.13.5](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.13.4...v2.13.5) (2026-12-06)
+
+
+### Bug Fixes
+
+* **release:** refresh path dependencies in the release PR's pubspec.lock ([#117](https://github.com/GuillaumeDerivery/kheona-skill/issues/117)) ([f1cd4aa](https://github.com/GuillaumeDerivery/kheona-skill/commit/f1cd4aa78e95ea1cf0ec89d085173630d47f1521))
+
 ## [2.13.4](https://github.com/GuillaumeDerivery/kheona-skill/compare/v2.13.3...v2.13.4) (2026-12-06)
 
 
