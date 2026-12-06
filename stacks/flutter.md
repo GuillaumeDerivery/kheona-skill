@@ -210,7 +210,11 @@ Flutter or Dart library as a git submodule (`packages/sdk`, say) and `dependenci
 the way a Node service consumes its private library. Every Flutter job clones the submodules before `pub get` (the
 gate, `iOS packages`, both store lanes, each package's job, the SDK refresh) with the token broker's shared read-only
 token (`.github/actions/kskill-submodules`, the Node CI's `kskill-checkout-submodules.sh`): the broker's policy lists
-the library under `shared.<owner>`, and the App is installed on it with **contents: read**. The web image needs no
+the library under `shared.<owner>`, and the App is installed on it with **contents: read**. The token lives in that
+process's environment only, and the clone runs with no credential helper: on macOS, git's osxkeychain helper would
+store it as github.com's in the login keychain, and Xcode's package resolution, looking that host up for a binary
+artifact, would then wait forever on a keychain prompt (`iOS packages` and the TestFlight lane hung on "Xcode is
+fetching Swift Package Manager dependencies"). The web image needs no
 token: the deploy clones the submodules into the checkout, which is the build's context. A pubspec `git:` dependency
 on a private repository is **not supported**: `pub get` gets no credentials in CI (`Permission denied (publickey)`).
 - **Updates.** The library's `.kheona.json` sets `workflows.releasePlease.notify` (`{"topic": "<topic>", "event":
