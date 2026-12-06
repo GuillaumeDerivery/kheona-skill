@@ -241,6 +241,12 @@ package's own `checks`, the OSV scan of its lockfile. A package's stack is read 
 (`package.json`) is accepted by the configuration and refused by the gate ("node packages: not supported yet").
 release-please releases each package as its own component (`release-please-config.json` with one entry per path and
 `include-component-in-tag: true`: tags `<component>-vX.Y.Z`; `scripts/kskill-setup.sh --apply` writes it).
+A package that depends on another one of the repository through `path:` records that package's version in its
+`pubspec.lock`; release-please bumps only the `pubspec.yaml`. The release workflow therefore adds one commit to the
+release PR's branch after each release-please update, rewriting only those `version:` lines
+(`.github/scripts/kskill-path-lockfiles.sh`: text only, no SDK, the same bytes a fresh `pub get` writes), so the PR's
+`pub get --enforce-lockfile` passes with no hand edit. A `path:` dependency that also carries a version constraint
+(`pkg_a: {path: ../pkg_a, version: ^0.1.0}`) still needs a hand edit after a major bump.
 
 ## K3 — Code health
 
