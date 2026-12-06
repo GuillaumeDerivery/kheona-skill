@@ -7,7 +7,11 @@
 # copy of the same .gitmodules reaches its own fork of the library.
 # The token is given to git through GIT_CONFIG_* variables of this process only: it is never written to
 # .gitmodules, .git/config or any file, so no later `git add` can publish it, and the submodules keep their
-# committed URLs. Never prints the token.
+# committed URLs. Never prints the token. No credential helper either: after a clone that authenticated, git hands the
+# credential to every configured helper, and on a macOS runner the system config's osxkeychain then stores it in the
+# login keychain as github.com's. Xcode's package resolution (SwiftPM, downloading a binary artifact from github.com)
+# looks that host up in the keychain, finds an item only git-credential-osxkeychain may read, and waits forever on an
+# access prompt nobody can answer: `flutter build ios` hangs on "Xcode is fetching Swift Package Manager dependencies".
 #
 # Usage, from the repository root, with SUBMODULE_TOKEN in the environment: bash .github/scripts/kskill-checkout-submodules.sh
 set -euo pipefail
@@ -16,11 +20,14 @@ set -euo pipefail
 [ -f .gitmodules ] || { echo "No .gitmodules: nothing to clone."; exit 0; }
 
 # url.<base>.insteadOf, twice: SSH and HTTPS forms of github.com both resolve to the authenticated base.
-export GIT_CONFIG_COUNT=2
+export GIT_CONFIG_COUNT=3
 export GIT_CONFIG_KEY_0="url.https://x-access-token:${SUBMODULE_TOKEN}@github.com/.insteadOf"
 export GIT_CONFIG_VALUE_0="git@github.com:"
 export GIT_CONFIG_KEY_1="url.https://x-access-token:${SUBMODULE_TOKEN}@github.com/.insteadOf"
 export GIT_CONFIG_VALUE_1="https://github.com/"
+# An empty credential.helper clears the helpers every config file set (the system's osxkeychain on macOS, see above).
+export GIT_CONFIG_KEY_2=credential.helper
+export GIT_CONFIG_VALUE_2=
 # Without the global config: git applies one insteadOf, the longest match, the first one read on a tie, and a job that
 # ran kskill-app-tokens.mjs --install has a global git@github.com: -> https://github.com/ rewrite read before these,
 # whose credential helper holds no token for the library's owner ("could not read Username").

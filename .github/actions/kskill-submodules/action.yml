@@ -5,7 +5,8 @@
 # .github/scripts/kskill-checkout-submodules.sh, the script the Node CI runs for its library submodule. Every submodule
 # is cloned over HTTPS with that token (SSH or HTTPS URL alike); the broker's policy lists each private one under
 # `shared.<owner>`, and the App is installed on it with contents: read. The token stays in the script's own process
-# environment: never in .gitmodules, .git/config or any file. No .gitmodules: nothing asked, nothing done.
+# environment: never in .gitmodules, .git/config, a credential helper (macOS's keychain) or any file. No .gitmodules:
+# nothing asked, nothing done.
 # The job needs `id-token: write` and the repository checked out at the workspace root.
 name: Kheona Skill · Check out the submodules
 description: Clone the private submodules with the broker's shared read-only token.
